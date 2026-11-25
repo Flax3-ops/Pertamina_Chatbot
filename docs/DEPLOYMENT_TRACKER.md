@@ -305,14 +305,14 @@ Gunakan bila HF Spaces tidak cocok. Butuh kartu untuk verifikasi, instance scale
   bisa diganti dari halaman Knowledge Base (berlaku sampai container restart). Ganti permanen:
   ubah `GDRIVE_FOLDER_ID` di `.env` lalu jalankan `scripts/deploy_azure.py --image ...`.
 - Sync pertama: 32 file di Drive → **15 dokumen baru ter-index**, 10 dokumen lama di-skip (dedup sha256),
-  Supabase sekarang **25 dokumen / 3.565 chunk, tanpa duplikat**.
+  Supabase sekarang **26 dokumen / 3.571 chunk, tanpa duplikat** (setelah DOCX ter-index).
 - RAG di production sudah berfungsi setelah perbaikan torch/torchvision (commit `9676b90`).
 
 | Masalah | Jumlah | Status |
 |---|---|---|
 | PDF hasil scan tanpa teks (butuh OCR) | 6 | Belum di-index. Project belum punya OCR |
 | PDF dengan encoding font rusak (`RKS-Pengadaan Tug Boat 3,000 HP.pdf`) | 1 | Ter-index tapi teks acak, tidak bisa ditemukan pencarian |
-| DOCX tanpa `numbering.xml` (`RENCANA_KERJA_DAN_SYARAT_RKS_PROYEK_KONS.docx`) | 1 | Diperbaiki (commit `8707f6a`), ter-index pada sync berikutnya setelah redeploy |
+| DOCX tanpa `numbering.xml` (`RENCANA_KERJA_DAN_SYARAT_RKS_PROYEK_KONS.docx`) | 1 | Diperbaiki (commit `8707f6a`), **ter-index** 2026-11-25 (image `aa4080c`) |
 
 Catatan: token OAuth pertama yang dipakai tidak punya izin Drive (`invalid_scope`), sehingga dibuat ulang
 dengan `prompt=consent`. Jika consent screen masih *Testing*, refresh token kedaluwarsa 7 hari.
