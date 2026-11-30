@@ -1,0 +1,92 @@
+# Rencana Perbaikan Pertashop (feedback klien 27 Nov 2026)
+
+Dokumen ini menerjemahkan feedback klien (`flow-diagram-pertashop.md`, meeting review 27 Nov 2026)
+menjadi rencana kerja teknis. Kode langkah (A1, B2, C5, ...) mengikuti dokumen alur klien.
+
+- **Status:** rencana, belum dieksekusi (disimpan 30 Nov 2026).
+- **Branch kerja:** `perbaikan-pertashop` di fork `Flax3-ops/Pertamina_Chatbot`. Digabung ke `deploy-azure`
+  per fase setelah diuji, karena push ke `deploy-azure` langsung memicu build image production.
+- **Production saat ini:** frontend Vercel `https://pertamina-chatbot.vercel.app`, backend Azure Container Apps
+  (lihat `docs/DEPLOYMENT_TRACKER.md`).
+
+---
+
+## 1. Keputusan yang sudah diambil
+
+| Topik | Keputusan |
+|---|---|
+| Repo & branch | Fork `Flax3-ops/Pertamina_Chatbot`, branch fitur `perbaikan-pertashop`, digabung ke `deploy-azure` per fase |
+| Aplikasi yang dipakai klien saat meeting | React di Vercel (backend Azure). Reproduksi bug dilakukan di sini |
+| Cold start backend | Hitung biaya minimal 1 replica terhadap kredit Azure for Students ($100) dulu, baru diputuskan |
+| Mulai eksekusi | Belum. Rencana disimpan dulu |
+| File contoh dari klien | DP3 contoh dan contoh RKS Word **sudah tersedia** |
+| Acuan "generator RKS versi lama" | **Tampilan Streamlit** (`tools/rks/streamlit_view.py`) |
+| Folder Drive Knowledge Base | Nathanael **setuju** folder `Master_data_RKS` dirapikan menjadi 4 subfolder bank data |
+| Daftar kualifikasi CSMS & golongan usaha | Sudah diketahui tim, tinggal dimasukkan sebagai pilihan form |
+
+---
+
+## 2. Feedback klien vs kondisi kode saat ini
+
+| Modul | Permintaan klien | Kondisi di kode | Besar pekerjaan |
+|---|---|---|---|
+| **C5** Network error (P0) | Tidak error saat AI membaca DP3 | Frontend memutus request setelah 180 dtk (`Frontend/frontend/src/services/api.js`), ingress Azure ±240 dtk, cold start 1–3 menit. Ekstraksi DP3 (`tools/tender/extractor.py::extract_dp3_info`) memanggil LLM dan memotong tiap file ke 6.000 karakter | Sedang |
+| **B** Generate RKS | Form 3 field wajib → AI → preview → revisi lewat chat → lanjut ke C | `RKSPage.jsx` hanya 1 textarea. `tools/rks/service.py::create_document` menyalin struktur RKS paling mirip dari `data/`; jika tidak ada yang cocok jatuh ke `_general_template` yang hanya berisi heading + placeholder (inilah keluhan "hanya sub-heading" dan "mode non-KB bermasalah") | Besar |
+| **C** Tender & Rancangan Kontrak | Bagian info tervalidasi, DP3 satu-satunya upload, form DT terisi otomatis, Lampiran B = ruang lingkup RKS | Upload DP3 sudah ada (PDF/DOCX/XLSX/ZIP). Slot "File RKS" & "File BOQ" masih ada. Form DT masih manual. Bug: generate tender HTTP 500 bila HPS kosong (`tools/tender/generator.py:47-48`) | Besar |
+| **D** Amandemen | Cukup upload kontrak + amandemen sebelumnya + PAKN; nomor tanpa batas; hanya lampiran yang berubah | Tidak ada endpoint upload; kontrak diambil dari arsip. Dropdown dibatasi sampai Amendemen IV (`AmandemenPage.jsx`). `tools/amendment/builder.py` selalu me-render Lampiran B, C, D, G | Besar (builder bisa dipakai ulang) |
+| **A** Knowledge Base | Upload file ke Drive, 4 folder bank data, klasifikasi otomatis | Folder Drive datar (39 file, tanpa subfolder). Token OAuth hanya `drive.readonly`. Akun `mahsanulfurqon8@gmail.com` sudah punya hak edit di folder | Sedang |
+
+---
+
+## 3. Temuan teknis yang menentukan urutan kerja
+
+1. **Pola job di background untuk proses AI yang lama.** Request mengembalikan `job_id`, frontend memeriksa status
+   secara berkala dan menampilkan progres, lalu mengambil hasil. Ini menyelesaikan C5 dan dipakai ulang oleh B6, C5, C7, D3, D7.
+   Batas 180/240 detik tidak lagi berpengaruh, dan kegagalan bisa ditampilkan dengan jelas serta dicoba ulang.
+2. **Cold start.** Backend scale-to-zero. Opsi minimal 1 replica perlu dihitung biayanya terhadap kredit $100.
+3. **Izin tulis Google Drive.** Upload KB butuh scope lebih luas dari `drive.readonly` (mis. `drive.file` atau `drive`),
+   artinya login OAuth ulang dan update secret `GDRIVE_TOKEN_JSON` di Azure. Status consent screen Google Cloud
+   perlu *In production* agar refresh token tidak kedaluwarsa 7 hari.
+4. **PDF hasil scan.** 6 dokumen KB saat ini tidak ter-index karena tidak punya lapisan teks; DP3 klien kemungkinan
+   juga berisi scan. Tanpa OCR, AI tidak bisa membaca file seperti ini.
+5. **Konsistensi data multi-tahap.** Data dari B (judul, CSMS, golongan usaha, artifact RKS) harus terbawa ke C
+   tanpa diketik ulang. Perlu satu "paket pengadaan" yang menyimpan state lintas halaman.
+
+---
+
+## 4. Rencana per fase
+
+Setiap fase: kerja di `perbaikan-pertashop` → commit lokal → push oleh pemilik repo → gabung ke `deploy-azure`
+→ GitHub Actions build → `scripts/deploy_azure.py --image ...` → uji dengan "Kriteria selesai" dokumen klien.
+
+| Fase | Langkah klien | Isi pekerjaan | Kriteria selesai |
+|---|---|---|---|
+| **0. Reproduksi** | C5 | Jalankan DP3 contoh klien di production (Vercel → Azure); catat ukuran file, durasi, dan titik putus | Network error terulang dan penyebabnya terukur |
+| **1. Fondasi** | C5, semua | Pola job di background + progres di frontend; perbaikan bug HPS kosong memakai `tools/tender/placeholders.py`; hitung & putuskan cold start | DP3 contoh selesai diproses tanpa network error; tender bisa dibuat walau HPS kosong (tampil placeholder, bukan angka contoh) |
+| **2. Generate RKS** | B1–B11 | Form 3 field wajib (judul, CSMS, golongan usaha) dengan pilihan dari tim; upload pendukung opsional; klasifikasi jenis pengadaan dari judul; penyusunan isi per bab oleh AI (juga tanpa referensi KB), mengacu alur Streamlit dan contoh RKS Word klien; preview; revisi parsial lewat chat; tombol lanjut ke C | Dengan 3 field saja, setiap bab berisi teks; jenis pengadaan benar tanpa ditanya; revisi chat mengubah preview; tombol B11 membuka C dengan data terisi |
+| **3. Tender & RK** | C1–C9 | Bagian info (judul/CSMS/golongan usaha) menggantikan slot RKS & BOQ; DP3 sebagai satu-satunya upload; form DT terisi otomatis dengan penanda "tidak ditemukan"; Rancangan Kontrak: Lampiran B persis ruang lingkup RKS, Lampiran C & D dari OE, nomor/pemenang/harga/TTD dikosongkan; preview | Alur B11 → C9 dan C1b → C9 berjalan tanpa mengetik ulang; Lampiran B sama persis dengan RKS |
+| **4. Amandemen** | D1–D8 | Endpoint upload kontrak, amandemen sebelumnya, dan PAKN; ekstraksi header; nomor amandemen otomatis tanpa batas; saran lampiran per perubahan PAKN + persetujuan satu per satu; builder hanya me-render PPJ + lampiran yang berubah | Header terisi benar dari 3 jenis upload; amandemen ke-5+ bisa dibuat; hanya lampiran yang berubah ter-generate |
+| **5. Knowledge Base** | A1–A5 | Scope Drive tulis; buat 4 subfolder di `Master_data_RKS` dan pindahkan 39 file; upload dari tombol + per folder dan upload umum dengan klasifikasi AI; tampilan daftar per folder; sync membaca subfolder | Upload muncul di subfolder Drive yang benar; tampilan menunjukkan jumlah & daftar dokumen per folder |
+| **6. Penyempurnaan** | A3, A5, B9 | OCR untuk PDF scan; filter referensi per fungsi; evaluasi KB adaptif | Sesuai keputusan setelah fase 1–5 |
+
+Fase 3 dan 4 bisa dikerjakan paralel setelah fase 1 selesai. Fase 3 bergantung pada fase 2 (data RKS terbawa).
+
+---
+
+## 5. Pertanyaan yang masih terbuka
+
+**Perlu dikonfirmasi ke klien**
+- Kepanjangan dan isi PAKN.
+- Arti OC/LC sebagai sumber Lampiran A Rancangan Kontrak.
+- Pemetaan pasti MPL → Lampiran D dan MPA → Lampiran E; apakah Lampiran G selalu ikut berubah.
+- Field Dokumen Tender mana yang wajib dan mana yang boleh kosong.
+- DT dan RK diunduh sebagai dua file terpisah atau satu paket.
+- Form evaluasi di B3: di-upload sebagai file atau diisi sebagai form.
+- Apakah hasil generate (RKS, DT, RK, amandemen) otomatis disimpan kembali ke Knowledge Base.
+- KB adaptif dari percakapan chatbot: perlu atau tidak.
+- Data "fungsi" untuk filter KB diambil dari mana.
+
+**Perlu disiapkan tim**
+- Daftar pilihan kualifikasi CSMS dan golongan usaha (sudah diketahui, perlu ditulis dalam format yang bisa dipakai form).
+- Lokasi penyimpanan file DP3 contoh dan contoh RKS Word untuk pengujian (jangan di-commit bila berisi data internal).
+- Biaya cold start: hasil hitungan untuk keputusan minimal replica.
