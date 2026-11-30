@@ -144,3 +144,104 @@ export const healthCheck = () =>
   api.get('/health').then(r => r.data)
 
 export default api
+
+// ── Job di background (proses AI yang lama) ───────────────────────────────────
+//
+// Proses AI yang lama dijalankan sebagai job: POST ke endpoint `/jobs` mengembalikan
+// `{job_id}`, lalu status dipoll lewat GET /api/jobs/{id} dengan request pendek.
+// Job disimpan in-memory di backend: hilang bila server restart (404 -> minta pengguna mengulang).
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+const COLD_START_HINT_MS = 8000
+const isNetworkError = (err) => !err?.response
+
+/**
+ * Jalankan job di background dan tunggu sampai selesai.
+ * @param {() => Promise<{job_id: string}>} startFn  memanggil endpoint `/jobs` (mis. api.post(...).then(r => r.data))
+ * @param {{onProgress?: Function, intervalMs?: number, maxWaitMs?: number, pollTimeoutMs?: number, maxPollFailures?: number}} [opts]
+ *   onProgress dipanggil dengan {phase: 'starting'|'queued'|'running', message, progress, pct, elapsedMs}.
+ * @returns {Promise<any>} `result` job. Melempar Error berpesan jelas bila gagal / job hilang / melewati batas waktu.
+ */
+export async function runJob(startFn, {
+  onProgress = () => {},
+  intervalMs = 2000,
+  maxWaitMs = 15 * 60 * 1000,
+  pollTimeoutMs = 20000,
+  maxPollFailures = 6,
+} = {}) {
+  const t0 = Date.now()
+  const emit = (info) => { try { onProgress({ elapsedMs: Date.now() - t0, ...info }) } catch { /* abaikan error UI */ } }
+
+  // 1. Mulai job. Bila lambat (cold start), tampilkan pesan menyiapkan server alih-alih error.
+  emit({ phase: 'starting', message: 'Mengirim permintaan…' })
+  const hint = setTimeout(
+    () => emit({ phase: 'starting', message: 'Menyiapkan server, mohon tunggu…' }),
+    COLD_START_HINT_MS,
+  )
+  let jobId
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const started = await startFn()
+        jobId = started?.job_id
+        break
+      } catch (err) {
+        // Gagal jaringan tanpa respons (server masih bangun): coba lagi beberapa kali.
+        if (isNetworkError(err) && attempt < 2) {
+          emit({ phase: 'starting', message: 'Menyiapkan server, mohon tunggu…' })
+          await sleep(3000)
+          continue
+        }
+        throw err
+      }
+    }
+  } finally {
+    clearTimeout(hint)
+  }
+  if (!jobId) throw new Error('Server tidak mengembalikan ID job. Silakan coba lagi.')
+
+  // 2. Polling dengan request pendek; toleran terhadap gangguan jaringan sesaat.
+  let failures = 0
+  while (Date.now() - t0 < maxWaitMs) {
+    let job
+    try {
+      job = await api.get(`/jobs/${encodeURIComponent(jobId)}`, { timeout: pollTimeoutMs }).then(r => r.data)
+      failures = 0
+    } catch (err) {
+      if (err?.response?.status === 404) {
+        throw new Error(getErrorMessage(err, 'Job tidak ditemukan, silakan ulangi proses.'), { cause: err })
+      }
+      failures += 1
+      if (failures > maxPollFailures) {
+        throw new Error('Koneksi ke server terputus. Periksa jaringan Anda lalu coba lagi.', { cause: err })
+      }
+      emit({ phase: 'running', message: 'Menyambung kembali ke server…' })
+      await sleep(intervalMs)
+      continue
+    }
+    if (job.status === 'done') return job.result
+    if (job.status === 'error') throw new Error(job.error || 'Proses gagal.')
+    emit({
+      phase: job.status,
+      message: job.progress || (job.status === 'queued' ? 'Menunggu giliran diproses…' : 'Sedang diproses…'),
+      progress: job.progress,
+      pct: job.progress_pct,
+    })
+    await sleep(intervalMs)
+  }
+  throw new Error('Proses terlalu lama. Silakan coba lagi nanti.')
+}
+
+/** Versi job dari endpoint yang sama dengan tenderService/rksService (endpoint lama tidak berubah). */
+export const jobService = {
+  extractContext: (formData, opts) => runJob(
+    () => api.post('/tender/extract-context/jobs', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data), opts),
+
+  generateTender: (payload, opts) => runJob(
+    () => api.post('/tender/generate/jobs', payload).then(r => r.data), opts),
+
+  generateRks: (payload, opts) => runJob(
+    () => api.post('/rks/generate/jobs', payload).then(r => r.data), opts),
+}
