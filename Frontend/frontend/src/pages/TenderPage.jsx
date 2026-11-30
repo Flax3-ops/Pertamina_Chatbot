@@ -16,12 +16,28 @@ import {
 import { tenderService, getErrorMessage } from '../services/api'
 import './FormPage.css'
 
-function FieldGroup({ label, children, hint }) {
+function FieldGroup({ label, children, hint, status }) {
+  // status: entri field_status dari extract-context (tidak ditemukan / dihitung / ditemukan + sumber)
+  const missing = status?.status === 'tidak ditemukan'
+  const computed = status?.status === 'dihitung'
   return (
     <div className="field-group">
       <label className="field-label">{label}</label>
       {children}
       {hint && <span className="field-hint">{hint}</span>}
+      {missing && (
+        <span className="field-hint" style={{ color: '#b45309', fontWeight: 600 }}>
+          Tidak ditemukan di dokumen, mohon isi manual.
+        </span>
+      )}
+      {computed && (
+        <span className="field-hint" style={{ color: '#b45309' }}>
+          Dihitung otomatis dari {status.source?.filename}; mohon periksa.
+        </span>
+      )}
+      {status?.status === 'ditemukan' && status.source?.filename && (
+        <span className="field-hint">Sumber: {status.source.filename}</span>
+      )}
     </div>
   )
 }
@@ -38,6 +54,7 @@ export default function TenderPage() {
   const [dp3FilesProcessed, setDp3FilesProcessed] = useState([])
   const [dp3FilesSkipped, setDp3FilesSkipped] = useState([])
   const [baseContextSummary, setBaseContextSummary] = useState('')
+  const [fieldStatus, setFieldStatus] = useState({})
 
   const [extracting, setExtracting] = useState(false)
   const [generating, setGenerating] = useState(false)
@@ -93,6 +110,7 @@ export default function TenderPage() {
       setDp3FilesProcessed(data.dp3_files_processed || [])
       setDp3FilesSkipped(data.dp3_files_skipped || [])
       setBaseContextSummary(baseText)
+      setFieldStatus(data.field_status || {})
 
       setForm(f => ({
         ...f,
@@ -100,6 +118,9 @@ export default function TenderPage() {
         resiko_csms: data.resiko_csms || f.resiko_csms,
         prime_cost: data.prime_cost != null ? String(data.prime_cost) : f.prime_cost,
         total_dengan_kr: data.total_dengan_kr != null ? String(data.total_dengan_kr) : f.total_dengan_kr,
+        tkdn_minimal: data.tkdn_minimal != null ? String(data.tkdn_minimal) : f.tkdn_minimal,
+        metode_pemenuhan: data.metode_pemenuhan || f.metode_pemenuhan,
+        jenis_kontrak: data.jenis_kontrak || f.jenis_kontrak,
         context_summary: data.combined_context_summary || f.context_summary,
         boq_items: data.boq_items?.length ? data.boq_items : f.boq_items,
         officials: data.officials || f.officials,
@@ -127,6 +148,7 @@ export default function TenderPage() {
     setDp3Summary('')
     setDp3FilesProcessed([])
     setDp3FilesSkipped([])
+    setFieldStatus({})
     setForm(f => ({ ...f, context_summary: baseContextSummary }))
   }
 
@@ -293,7 +315,7 @@ export default function TenderPage() {
           ) : null}
 
           <div className="form-grid">
-            <FieldGroup label="Nama Pengadaan *">
+            <FieldGroup label="Nama Pengadaan *" status={fieldStatus.nama_pengadaan}>
               <input className="field-input" value={form.nama_pengadaan} onChange={e => setField('nama_pengadaan', e.target.value)} required />
             </FieldGroup>
             <FieldGroup label="Nomor Tender">
@@ -302,7 +324,7 @@ export default function TenderPage() {
             <FieldGroup label="Tanggal Dokumen">
               <input className="field-input" type="date" value={form.tanggal} onChange={e => setField('tanggal', e.target.value)} />
             </FieldGroup>
-            <FieldGroup label="Risiko CSMS">
+            <FieldGroup label="Risiko CSMS" status={fieldStatus.resiko_csms}>
               <select className="field-input" value={form.resiko_csms} onChange={e => setField('resiko_csms', e.target.value)}>
                 <option value="">— Pilih —</option>
                 <option value="Tinggi">Tinggi</option>
@@ -310,19 +332,19 @@ export default function TenderPage() {
                 <option value="Rendah">Rendah</option>
               </select>
             </FieldGroup>
-            <FieldGroup label="HPS Prime Cost (Rp)" hint="Contoh: 1500000000">
+            <FieldGroup label="HPS Prime Cost (Rp)" hint="Contoh: 1500000000" status={fieldStatus.prime_cost}>
               <input className="field-input" type="number" value={form.prime_cost} onChange={e => setField('prime_cost', e.target.value)} />
             </FieldGroup>
-            <FieldGroup label="Total HPS dengan KR (Rp)">
+            <FieldGroup label="Total HPS dengan KR (Rp)" status={fieldStatus.total_dengan_kr}>
               <input className="field-input" type="number" value={form.total_dengan_kr} onChange={e => setField('total_dengan_kr', e.target.value)} />
             </FieldGroup>
-            <FieldGroup label="TKDN Minimal (%)">
+            <FieldGroup label="TKDN Minimal (%)" status={fieldStatus.tkdn_minimal}>
               <input className="field-input" type="number" min="0" max="100" value={form.tkdn_minimal} onChange={e => setField('tkdn_minimal', e.target.value)} />
             </FieldGroup>
-            <FieldGroup label="Metode Pemenuhan">
+            <FieldGroup label="Metode Pemenuhan" status={fieldStatus.metode_pemenuhan}>
               <input className="field-input" value={form.metode_pemenuhan} onChange={e => setField('metode_pemenuhan', e.target.value)} placeholder="cth. Tender Terbuka" />
             </FieldGroup>
-            <FieldGroup label="Jenis Kontrak">
+            <FieldGroup label="Jenis Kontrak" status={fieldStatus.jenis_kontrak}>
               <input className="field-input" value={form.jenis_kontrak} onChange={e => setField('jenis_kontrak', e.target.value)} placeholder="cth. Lump Sum" />
             </FieldGroup>
             <FieldGroup label="Pejabat Procurement – Nama">

@@ -15,9 +15,11 @@ from langchain_openrouter import ChatOpenRouter
 try:
     from tools.tender.schema import DOKUMEN_TENDER_JSON_SCHEMA, DokumenTenderData
     from tools.tender.docx import render_tender_to_docx
+    from tools.tender.placeholders import HPS_PRIME_COST, HPS_TOTAL, amount_or_placeholder
 except ModuleNotFoundError:
     from .schema import DOKUMEN_TENDER_JSON_SCHEMA, DokumenTenderData
     from .docx import render_tender_to_docx
+    from .placeholders import HPS_PRIME_COST, HPS_TOTAL, amount_or_placeholder
 
 load_dotenv()
 
@@ -35,6 +37,17 @@ def _format_rupiah(val: float) -> str:
         return f"Rp{val}"
 
 
+def _optional_amount(value) -> float:
+    """HPS dari form boleh kosong (None/""/0). Kosong dikembalikan 0.0, yang berarti 'belum diisi'."""
+    if value is None or str(value).strip() == "":
+        return 0.0
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return amount if amount > 0 else 0.0
+
+
 class GenerateTenderDocumentTool:
     """Tool that generates a complete Dokumen Tender JSON payload using LLM."""
 
@@ -43,9 +56,13 @@ class GenerateTenderDocumentTool:
         nomor_tender = kwargs.get("nomor_tender", "No.Project/DT/PND970000/2026-S7")
         tanggal = kwargs.get("tanggal", "04 Desember 2025")
         
-        # Financial / HPS
-        prime_cost = float(kwargs.get("prime_cost", 13283434534.0))
-        total_kr = float(kwargs.get("total_dengan_kr", 14346100000.0))
+        # Financial / HPS. API selalu mengirim key prime_cost/total_dengan_kr (None bila kosong), jadi
+        # default .get() tidak pernah terpakai dan float(None) dulu membuat generate HTTP 500.
+        # HPS kosong ditandai placeholder agar tidak ada angka contoh yang masuk diam-diam ke dokumen.
+        prime_cost = _optional_amount(kwargs.get("prime_cost"))
+        total_kr = _optional_amount(kwargs.get("total_dengan_kr"))
+        prime_cost_str = amount_or_placeholder(prime_cost, HPS_PRIME_COST, _format_rupiah)
+        total_kr_str = amount_or_placeholder(total_kr, HPS_TOTAL, _format_rupiah)
         
         # CSMS & TKDN
         resiko_csms = kwargs.get("resiko_csms", "Tinggi").capitalize()
@@ -80,8 +97,8 @@ Tugas kamu adalah menyusun dynamic data untuk Dokumen Tender berdasarkan paramet
 - Nama Pengadaan               : {nama_pengadaan}
 - Nomor Dokumen Tender         : {nomor_tender}
 - Tanggal Dokumen              : {tanggal}
-- Nilai HPS Prime Cost         : {_format_rupiah(prime_cost)}
-- Nilai HPS Total (+ K&R)      : {_format_rupiah(total_kr)}
+- Nilai HPS Prime Cost         : {prime_cost_str}
+- Nilai HPS Total (+ K&R)      : {total_kr_str}
 - Risiko HSSE / CSMS           : {resiko_csms}
 - Target Minimal TKDN          : {tkdn_target}%
 - Metode Pemenuhan Kebutuhan   : {metode_pemenuhan}
@@ -139,9 +156,9 @@ Jawab HANYA dengan JSON valid, tanpa teks pengantar atau markdown tambahan di lu
             # Ensure HPS figures are deterministic
             hps = kk.setdefault("hps_oe", {})
             hps["prime_cost"] = prime_cost
-            hps["prime_cost_str"] = _format_rupiah(prime_cost)
+            hps["prime_cost_str"] = prime_cost_str
             hps["total_dengan_kr"] = total_kr
-            hps["total_dengan_kr_str"] = _format_rupiah(total_kr)
+            hps["total_dengan_kr_str"] = total_kr_str
 
             # Ensure Prebid details are deterministic
             prebid = kk.setdefault("jadwal_prebid", {})

@@ -1,0 +1,66 @@
+# Nyalakan backend (min replica 1) di jam kerja dan kembalikan ke 0 di luar jam kerja,
+# agar tidak ada cold start saat dipakai tapi kredit Azure for Students tetap hemat.
+# Aturan scale cron bawaan Azure tidak tersedia di environment "express", jadi dijadwalkan dari sini.
+#
+# Login Azure memakai OIDC (federated credential), tanpa password/secret. Identitas
+# "pertamina-backend-scheduler" hanya punya role Contributor pada Container App pertamina-backend.
+# ID di bawah adalah pengenal, bukan kredensial.
+#
+# Catatan GitHub: jadwal (schedule) hanya berjalan dari default branch repo, dan dinonaktifkan
+# otomatis bila repo tidak ada aktivitas selama 60 hari.
+name: Backend jam kerja
+
+on:
+  schedule:
+    - cron: "0 1 * * 1-5"   # 08:00 WIB Senin-Jumat -> nyalakan
+    - cron: "0 11 * * 1-5"  # 18:00 WIB Senin-Jumat -> kembali scale-to-zero
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "on = min replica 1, off = min replica 0"
+        required: true
+        default: "on"
+        type: choice
+        options: ["on", "off"]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AZURE_CLIENT_ID: 702d6bff-c68d-4d20-9234-b3ea1032d60f
+  AZURE_TENANT_ID: 99a679df-138d-4947-8e1e-7bbf2dffbcca
+  AZURE_SUBSCRIPTION_ID: be6eea62-1ab2-4b7f-a986-5e01608ad836
+  APP_NAME: pertamina-backend
+  RESOURCE_GROUP: pertamina-chatbot-rg
+
+jobs:
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Tentukan mode
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            MODE="${{ inputs.mode }}"
+          elif [ "${{ github.event.schedule }}" = "0 1 * * 1-5" ]; then
+            MODE=on
+          else
+            MODE=off
+          fi
+          if [ "$MODE" = "on" ]; then echo "MIN=1" >> "$GITHUB_ENV"; else echo "MIN=0" >> "$GITHUB_ENV"; fi
+          echo "Mode: $MODE"
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Ubah minimal replica
+        run: |
+          az extension add --name containerapp --upgrade --only-show-errors
+          az containerapp update -n "$APP_NAME" -g "$RESOURCE_GROUP" --min-replicas "$MIN" --only-show-errors -o none
+          az containerapp show -n "$APP_NAME" -g "$RESOURCE_GROUP" \
+            --query "{minReplicas:properties.template.scale.minReplicas, maxReplicas:properties.template.scale.maxReplicas, state:properties.provisioningState}" -o table
+          echo "minReplicas=$MIN untuk $APP_NAME" >> "$GITHUB_STEP_SUMMARY"

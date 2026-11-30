@@ -32,51 +32,21 @@ def extract_rks_info(file_input: Union[str, Path, bytes, io.BytesIO], filename: 
     issues = []
     scope_snippets = []
 
-    # 1. Read content
+    # 1. Read content (tahan format .doc lama, PDF terkunci/scan, dll.)
+    from .doc_text import read_document
     if isinstance(file_input, (str, Path)) and os.path.exists(str(file_input)):
         fpath = Path(file_input)
         filename = filename or fpath.name
-        if fpath.suffix.lower() == ".docx":
-            try:
-                doc = docx.Document(str(fpath))
-                para_text = [p.text for p in doc.paragraphs if p.text.strip()]
-                tbl_text = [c.text.strip() for t in doc.tables for row in t.rows for c in row.cells if c.text.strip()]
-                text_content = "\n".join(tbl_text + para_text)
-            except Exception as e:
-                text_content = f"Error reading docx: {e}"
-        elif fpath.suffix.lower() == ".pdf":
-            try:
-                with pymupdf.open(str(fpath)) as pdf:
-                    text_content = "\n".join([page.get_text() for page in pdf])
-            except Exception as e:
-                text_content = f"Error reading pdf: {e}"
-        else:
-            try:
-                text_content = fpath.read_text(encoding="utf-8", errors="ignore")
-            except Exception:
-                pass
+        raw_bytes = fpath.read_bytes()
     elif isinstance(file_input, (bytes, io.BytesIO)):
         raw_bytes = file_input.getvalue() if isinstance(file_input, io.BytesIO) else file_input
-        fname_lower = filename.lower()
-        if fname_lower.endswith(".docx"):
-            try:
-                doc = docx.Document(io.BytesIO(raw_bytes))
-                para_text = [p.text for p in doc.paragraphs if p.text.strip()]
-                tbl_text = [c.text.strip() for t in doc.tables for row in t.rows for c in row.cells if c.text.strip()]
-                text_content = "\n".join(tbl_text + para_text)
-            except Exception as e:
-                text_content = f"Error reading docx bytes: {e}"
-        elif fname_lower.endswith(".pdf"):
-            try:
-                with pymupdf.open(stream=raw_bytes, filetype="pdf") as pdf:
-                    text_content = "\n".join([page.get_text() for page in pdf])
-            except Exception as e:
-                text_content = f"Error reading pdf bytes: {e}"
-        else:
-            try:
-                text_content = raw_bytes.decode("utf-8", errors="ignore")
-            except Exception:
-                pass
+    else:
+        raw_bytes = b""
+    if raw_bytes:
+        doc_read = read_document(filename or "rks.txt", raw_bytes)
+        text_content = doc_read["text"]
+        if doc_read.get("skip_reason"):
+            issues.append(f"RKS {filename}: {doc_read['skip_reason']}")
 
     text_clean = text_content.replace("\xa0", " ").strip()
 
@@ -87,7 +57,9 @@ def extract_rks_info(file_input: Union[str, Path, bytes, io.BytesIO], filename: 
     )
     if job_match:
         extracted = re.sub(r'\s+', ' ', job_match.group(0).strip())
-        if 15 < len(extracted) < 250:
+        letters = [c for c in extracted if c.isalpha()]
+        mostly_upper = bool(letters) and sum(c.isupper() for c in letters) / len(letters) >= 0.6
+        if 15 < len(extracted) < 250 and mostly_upper:
             title = extracted
 
     if title:
@@ -267,115 +239,49 @@ def extract_boq_info(file_input: Union[str, Path, bytes, io.BytesIO], filename: 
     return result
 
 
-def extract_dp3_info(files: List[Tuple[str, bytes]]) -> Dict[str, Any]:
-    """
-    Extracts text and key procurement points from DP3 (Dokumen Pendukung Pemilihan Pengadaan) files.
-    Supports PDF (.pdf), DOCX (.docx), Excel (.xlsx, .xls), Text (.txt), and ZIP archive (.zip).
-    """
-    if not files:
-        return {
-            "files_processed": [],
-            "files_skipped": [],
-            "dp3_summary": "",
-            "dp3_file_summaries": [],
-        }
+def _expand_dp3_inputs(files: List[Tuple[str, bytes]]) -> Tuple[List[Tuple[str, bytes]], List[Dict[str, str]]]:
+    """Ratakan ZIP dan unggahan per berkas ke daftar (nama, isi) yang sama, apa pun cara pengunggahannya."""
+    import zipfile
+    from .doc_text import SUPPORTED_EXTENSIONS
+    expanded: List[Tuple[str, bytes]] = []
+    skipped: List[Dict[str, str]] = []
 
-    expanded_files: List[Tuple[str, bytes]] = []
-    skipped_files: List[Dict[str, str]] = []
+    def add(name: str, data: bytes):
+        ext = Path(name).suffix.lower()
+        if ext in SUPPORTED_EXTENSIONS:
+            expanded.append((name, data))
+        else:
+            skipped.append({"filename": name,
+                            "reason": f"Format {ext or 'tanpa ekstensi'} tidak didukung "
+                                      "(didukung: PDF, DOCX, DOC, XLSX, XLS, CSV, TXT, ZIP)"})
 
     for fname, data in files:
-        clean_name = os.path.basename(fname).strip()
+        clean_name = os.path.basename(fname.replace("\\", "/")).strip()
         if not clean_name or not data:
             continue
-        ext = Path(clean_name).suffix.lower()
-        if ext == ".zip":
+        if Path(clean_name).suffix.lower() == ".zip":
             try:
-                import zipfile
                 with zipfile.ZipFile(io.BytesIO(data)) as zf:
                     for zinfo in zf.infolist():
-                        if zinfo.is_dir() or "__MACOSX" in zinfo.filename or zinfo.filename.startswith("."):
+                        if zinfo.is_dir() or "__MACOSX" in zinfo.filename:
                             continue
                         sub_name = os.path.basename(zinfo.filename)
-                        if not sub_name or sub_name.startswith("."):
+                        if not sub_name or sub_name.startswith((".", "~$")):
                             continue
-                        sub_ext = Path(sub_name).suffix.lower()
-                        if sub_ext in {".pdf", ".docx", ".xlsx", ".xls", ".txt"}:
-                            expanded_files.append((sub_name, zf.read(zinfo)))
-                        else:
-                            skipped_files.append({
-                                "filename": sub_name,
-                                "reason": f"Format {sub_ext or 'tanpa ekstensi'} tidak didukung dalam ZIP",
-                            })
+                        add(sub_name, zf.read(zinfo))
             except Exception as e:
-                skipped_files.append({"filename": clean_name, "reason": f"Gagal membaca file ZIP: {e}"})
-        elif ext in {".pdf", ".docx", ".xlsx", ".xls", ".txt"}:
-            expanded_files.append((clean_name, data))
+                skipped.append({"filename": clean_name, "reason": f"Gagal membaca file ZIP: {e}"})
         else:
-            skipped_files.append({
-                "filename": clean_name,
-                "reason": f"Format {ext or 'tanpa ekstensi'} tidak didukung (didukung: PDF, DOCX, XLSX, XLS, TXT, ZIP)",
-            })
+            add(clean_name, data)
+    return expanded, skipped
 
-    processed_files: List[Dict[str, Any]] = []
-    file_summaries: List[Dict[str, Any]] = []
-    corpus_parts: List[str] = []
 
-    for fname, raw in expanded_files:
-        ext = Path(fname).suffix.lower()
-        extracted_text = ""
-        try:
-            if ext == ".pdf":
-                with pymupdf.open(stream=raw, filetype="pdf") as pdf:
-                    pages_text = [p.get_text() for p in pdf if p.get_text()]
-                    extracted_text = "\n".join(pages_text)
-            elif ext == ".docx":
-                doc = docx.Document(io.BytesIO(raw))
-                para_text = [p.text for p in doc.paragraphs if p.text.strip()]
-                tbl_text = [c.text.strip() for t in doc.tables for row in t.rows for c in row.cells if c.text.strip()]
-                extracted_text = "\n".join(para_text + tbl_text)
-            elif ext in {".xlsx", ".xls"}:
-                import pandas as pd
-                sheets = pd.read_excel(io.BytesIO(raw), sheet_name=None, header=None, dtype=object)
-                s_lines = []
-                for sname, df in sheets.items():
-                    s_lines.append(f"[Sheet {sname}]")
-                    for row in df.head(40).where(pd.notna(df), "").values.tolist():
-                        line = " | ".join([str(c) for c in row if str(c).strip()])
-                        if line:
-                            s_lines.append(line)
-                extracted_text = "\n".join(s_lines)
-            elif ext == ".txt":
-                extracted_text = raw.decode("utf-8", errors="replace")
-        except Exception as exc:
-            skipped_files.append({"filename": fname, "reason": f"Gagal membaca teks: {exc}"})
-            continue
+def _dp3_corpus_budget(count: int) -> int:
+    return min(6000, max(900, 26000 // max(count, 1)))
 
-        clean_text = re.sub(r"\s+", " ", extracted_text).strip()
-        if not clean_text:
-            skipped_files.append({"filename": fname, "reason": "Dokumen tidak memiliki teks terbaca (kemungkinan scan/gambar murni)"})
-            continue
 
-        # Truncate text per document to keep context manageable
-        truncated_text = clean_text[:6000]
-        processed_files.append({
-            "filename": fname,
-            "size_kb": round(len(raw) / 1024, 1),
-            "snippet": clean_text[:200] + "..." if len(clean_text) > 200 else clean_text,
-        })
-        corpus_parts.append(f"--- DOKUMEN DP3: {fname} ---\n{truncated_text}")
-
-    if not processed_files:
-        return {
-            "files_processed": [],
-            "files_skipped": skipped_files,
-            "dp3_summary": "",
-            "dp3_file_summaries": [],
-        }
-
-    # Summarize with LLM (with heuristic fallback)
-    combined_dp3_text = "\n\n".join(corpus_parts)
-    dp3_summary = ""
-
+def _summarize_dp3(combined_dp3_text: str, processed_files: List[Dict[str, Any]]) -> Tuple[str, str]:
+    """Ringkas teks DP3 dengan LLM; bila gagal, ringkasan heuristik. Mengembalikan (ringkasan, sumber)."""
     try:
         from langchain_openrouter import ChatOpenRouter
         from langchain_core.messages import SystemMessage
@@ -389,37 +295,151 @@ def extract_dp3_info(files: List[Tuple[str, bytes]]) -> Dict[str, Any]:
             "2. Kriteria/Persyaratan Kualifikasi Penyedia (Izin, Sertifikasi, Personil Inti, Peralatan)\n"
             "3. Ketentuan Mutu, Standar K3LL / HSSE / CSMS, atau Lingkungan\n"
             "4. Jadwal, Batas Waktu, Garansi, atau Lokasi Pekerjaan Khusus\n\n"
-            f"Dokumen DP3:\n{combined_dp3_text[:14000]}\n\n"
+            f"Dokumen DP3:\n{combined_dp3_text[:26000]}\n\n"
             "Format jawaban dalam poin-poin terstruktur yang padat, akurat, dan langsung dapat digunakan sebagai konteks Dokumen Tender."
         )
         resp = llm.invoke([SystemMessage(content=system_prompt)])
-        dp3_summary = resp.content.strip() if hasattr(resp, "content") else str(resp).strip()
+        summary = resp.content.strip() if hasattr(resp, "content") else str(resp).strip()
+        if summary:
+            return summary, "llm"
     except Exception:
-        # Fallback heuristic: find sentences with key procurement terms
-        key_matches = []
-        for line in combined_dp3_text.splitlines():
-            if re.search(r"\b(lingkup|spesifikasi|kualifikasi|syarat|jadwal|lokasi|csms|hsse|peralatan|personil|garansi|izin|sertifikat)\b", line, re.I):
-                clean_l = line.strip()
-                if len(clean_l) > 20:
-                    key_matches.append(f"- {clean_l[:150]}")
-            if len(key_matches) >= 10:
-                break
-        dp3_summary = (
-            "Ringkasan Poin Penting Dokumen DP3:\n" +
-            ("\n".join(key_matches) if key_matches else f"Terbaca {len(processed_files)} dokumen DP3: " + ", ".join([f['filename'] for f in processed_files]))
-        )
+        pass
+    key_matches = []
+    for line in combined_dp3_text.splitlines():
+        if re.search(r"\b(lingkup|spesifikasi|kualifikasi|syarat|jadwal|lokasi|csms|hsse|peralatan|personil|garansi|izin|sertifikat)\b", line, re.I):
+            clean_l = line.strip()
+            if len(clean_l) > 20:
+                key_matches.append(f"- {clean_l[:150]}")
+        if len(key_matches) >= 10:
+            break
+    return ("Ringkasan Poin Penting Dokumen DP3:\n" +
+            ("\n".join(key_matches) if key_matches else
+             f"Terbaca {len(processed_files)} dokumen DP3: " + ", ".join(f['filename'] for f in processed_files))
+            ), "heuristik"
 
-    # Per file brief summary for the <details> accordion
-    for pf in processed_files:
-        file_summaries.append({
-            "filename": pf["filename"],
-            "size_kb": pf["size_kb"],
-            "snippet": pf["snippet"],
+
+def extract_dp3_info(files: List[Tuple[str, bytes]]) -> Dict[str, Any]:
+    """
+    Ekstrak teks dan field kunci dari paket DP3 (PDF, DOCX, DOC lama, XLSX/XLS, CSV, TXT, ZIP).
+
+    Urutan berkas dinormalkan (peran lalu nama) dan berkas identik (isi sama) digabung, sehingga
+    unggahan ZIP dan unggahan per berkas menghasilkan konteks yang sama. Kunci hasil tambahan:
+    `dp3_fields` (field kunci + sumber), `dp3_documents` (peran tiap berkas), `rks_info`
+    (hasil extract_rks_info pada RKS terbaik), `boq_info` (item BoQ/OE), `dp3_summary_source`.
+    """
+    import hashlib
+    from .doc_text import read_document, REASON_ATTENDANCE
+    from .dp3_fields import classify_role, sort_documents, extract_fields_from_documents
+
+    empty = {"files_processed": [], "files_skipped": [], "dp3_summary": "", "dp3_file_summaries": [],
+             "dp3_documents": [], "dp3_fields": {}, "rks_info": None, "boq_info": None,
+             "dp3_summary_source": None}
+    if not files:
+        return empty
+
+    expanded, skipped_files = _expand_dp3_inputs(files)
+    docs: List[Dict[str, Any]] = []
+    seen_hashes: Dict[str, str] = {}
+    for fname, raw in expanded:
+        digest = hashlib.sha256(raw).hexdigest()
+        if digest in seen_hashes:
+            skipped_files.append({"filename": fname, "reason": f"Duplikat isi dari {seen_hashes[digest]}; diabaikan"})
+            continue
+        seen_hashes[digest] = fname
+        if re.search(r"absensi|daftar\s*hadir", fname, re.I):
+            # Data pribadi peserta: tidak dibaca sama sekali.
+            doc = {"filename": fname, "format": Path(fname).suffix.lower().lstrip("."), "text": "",
+                   "tables": [], "skip_reason": REASON_ATTENDANCE, "note": None}
+        else:
+            doc = read_document(fname, raw)
+        doc["role"] = classify_role(fname, doc.get("text", ""))
+        doc["size_kb"] = round(len(raw) / 1024, 1)
+        doc["raw"] = raw
+        docs.append(doc)
+
+    docs = sort_documents(docs)
+    readable = []
+    for doc in docs:
+        if doc.get("skip_reason"):
+            skipped_files.append({"filename": doc["filename"], "reason": doc["skip_reason"]})
+        else:
+            readable.append(doc)
+    skipped_files.sort(key=lambda s: s["filename"].lower())
+
+    documents_meta = [{"filename": d["filename"], "role": d["role"], "readable": not d.get("skip_reason"),
+                       "note": d.get("note")} for d in docs]
+    if not readable:
+        return {**empty, "files_skipped": skipped_files, "dp3_documents": documents_meta}
+
+    budget = _dp3_corpus_budget(len(readable))
+    processed_files: List[Dict[str, Any]] = []
+    corpus_parts: List[str] = []
+    for doc in readable:
+        clean_text = re.sub(r"\s+", " ", doc["text"]).strip()
+        processed_files.append({
+            "filename": doc["filename"], "size_kb": doc["size_kb"], "role": doc["role"],
+            "snippet": clean_text[:200] + "..." if len(clean_text) > 200 else clean_text,
         })
+        corpus_parts.append(f"--- DOKUMEN DP3 ({doc['role'].upper()}): {doc['filename']} ---\n{clean_text[:budget]}")
 
+    combined_dp3_text = "\n\n".join(corpus_parts)
+    dp3_summary, summary_source = _summarize_dp3(combined_dp3_text, processed_files)
+    dp3_fields = extract_fields_from_documents(readable)
+
+    # RKS terbaik (peran rks, punya teks): dipakai untuk pejabat, judul/CSMS cadangan, dan ringkasan konteks.
+    rks_info = None
+    rks_docs = [d for d in readable if d["role"] == "rks"]
+    if rks_docs:
+        best = max(rks_docs, key=lambda d: (bool(re.search(r"docgen", d["filename"], re.I)), len(d["text"])))
+        try:
+            rks_info = extract_rks_info(best["raw"], filename=best["filename"])
+        except Exception:
+            rks_info = None
+        if rks_info:
+            for field in ("nama_pengadaan", "resiko_csms"):
+                if field in dp3_fields:
+                    rks_info[field] = dp3_fields[field]["value"]
+                    rks_info["context_summary"] = re.sub(
+                        r"^Judul: .*$" if field == "nama_pengadaan" else r"^CSMS: .*$",
+                        ("Judul: " if field == "nama_pengadaan" else "CSMS: ") + str(rks_info[field]),
+                        rks_info["context_summary"], flags=re.M)
+            stale = {"nama_pengadaan": "Nama pengadaan tidak ditemukan", "resiko_csms": "Kategori CSMS tidak terbaca"}
+            rks_info["issues"] = [i for i in rks_info.get("issues", [])
+                                  if not any(msg in i and (field in dp3_fields or rks_info.get(field))
+                                             for field, msg in stale.items())]
+            for field in ("nama_pengadaan", "resiko_csms"):
+                if rks_info.get(field) and field not in dp3_fields:
+                    src = rks_info.get("sources", {}).get(field) or {"filename": best["filename"], "location": "teks RKS"}
+                    dp3_fields[field] = {"value": rks_info[field], "source": {**src, "method": "pola teks RKS"},
+                                         "alternatives": []}
+
+    # Daftar item BoQ dari DP3: BoQ xlsx dulu, lalu OE xlsx.
+    boq_info = None
+    for role in ("boq", "oe"):
+        for doc in readable:
+            if doc["role"] == role and doc["format"] in {"xlsx", "xls", "csv"}:
+                try:
+                    candidate = extract_boq_info(doc["raw"], filename=doc["filename"])
+                except Exception:
+                    continue
+                if candidate.get("items"):
+                    # Nilai HPS datang dari dp3_fields (OE); jangan bawa pesan "tidak ditemukan" milik BoQ.
+                    candidate["issues"] = [i for i in candidate["issues"] if "Tabel item" in i]
+                    boq_info = candidate
+                    break
+        if boq_info:
+            break
+
+    file_summaries = [{"filename": pf["filename"], "size_kb": pf["size_kb"], "snippet": pf["snippet"]}
+                      for pf in processed_files]
     return {
         "files_processed": processed_files,
         "files_skipped": skipped_files,
         "dp3_summary": dp3_summary,
         "dp3_file_summaries": file_summaries,
+        "dp3_documents": documents_meta,
+        "dp3_fields": dp3_fields,
+        "rks_info": rks_info,
+        "boq_info": boq_info,
+        "dp3_summary_source": summary_source,
     }
