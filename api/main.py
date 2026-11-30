@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 from tools.tender.generator import generate_tender_document, export_tender_to_docx, _active_tender_store
 from tools.tender.extractor import extract_rks_info, extract_boq_info, extract_dp3_info
+from tools.tender.dp3_fields import build_field_status
 from tools.tender.docx import OUTPUT_DIR
 from tools.tender.docx import render_contract_to_docx_bytes
 from tools.tender.contract_archive import ContractArchive
@@ -166,26 +167,22 @@ async def extract_context(
         content = await boq_file.read()
         boq_data = extract_boq_info(content, filename=boq_file.filename)
 
+    user_rks_given, user_boq_given = bool(rks_data), bool(boq_data)
+    dp3_tuples = []
+
     # 3. Process DP3 (Dokumen Pendukung Pemilihan Pengadaan)
     if dp3_files:
-        dp3_tuples = []
         for f in dp3_files:
             if f and f.filename:
                 raw_bytes = await f.read()
                 dp3_tuples.append((f.filename, raw_bytes))
         if dp3_tuples:
             dp3_data = extract_dp3_info(dp3_tuples)
-
-            # Fallback for BOQ: if boq_file was omitted, auto-extract from DP3 if an excel BOQ exists
-            if not boq_data:
-                for fname, raw_bytes in dp3_tuples:
-                    lower_name = fname.lower()
-                    if any(k in lower_name for k in ["boq", "rab", "bill_of_quantity"]) and any(lower_name.endswith(ext) for ext in [".xlsx", ".xls"]):
-                        try:
-                            boq_data = extract_boq_info(raw_bytes, filename=fname)
-                            break
-                        except Exception:
-                            pass
+            # Berkas RKS/BoQ yang diunggah pengguna tetap menang; DP3 hanya mengisi yang belum ada.
+            if not rks_data and dp3_data.get("rks_info"):
+                rks_data = dp3_data["rks_info"]
+            if not boq_data and dp3_data.get("boq_info"):
+                boq_data = dp3_data["boq_info"]
 
     # Merge context summaries
     context_parts = []
@@ -201,23 +198,55 @@ async def extract_context(
 
     dp3_issues = [f"{s['filename']}: {s['reason']}" for s in dp3_data.get("files_skipped", [])]
 
+    def _user(field, data, given):
+        value = data.get(field) if given else None
+        return value, (data.get("sources", {}).get(field) if value not in (None, "") else None)
+
+    field_status = build_field_status({
+        "nama_pengadaan": _user("nama_pengadaan", rks_data, user_rks_given),
+        "resiko_csms": _user("resiko_csms", rks_data, user_rks_given),
+        "prime_cost": _user("prime_cost", boq_data, user_boq_given),
+        "total_dengan_kr": _user("total_dengan_kr", boq_data, user_boq_given),
+    }, dp3_data.get("dp3_fields") or {})
+    value_of = lambda field: field_status[field]["value"]
+    field_sources = {f: v["source"] for f, v in field_status.items() if v.get("source")}
+    # DP3 sudah mengisi HPS dari OE: pesan "tidak ditemukan di BOQ" tidak lagi relevan untuk nilai yang terisi.
+    boq_issues = [i for i in boq_data.get("issues", [])
+                  if not ("Prime Cost tidak ditemukan" in i and value_of("prime_cost") is not None)
+                  and not ("Total HPS termasuk" in i and value_of("total_dengan_kr") is not None)]
+    missing_issues = [f"{v['label']} tidak ditemukan di dokumen; isi manual."
+                      for v in field_status.values() if v["status"] == "tidak ditemukan"
+                      and (dp3_tuples or user_rks_given or user_boq_given)]
+
     return {
         "status": "success",
-        "nama_pengadaan": rks_data.get("nama_pengadaan") or "",
-        "resiko_csms": rks_data.get("resiko_csms"),
+        "nama_pengadaan": value_of("nama_pengadaan") or "",
+        "resiko_csms": value_of("resiko_csms"),
         "officials": rks_data.get("officials", {}),
         "officials_project_key": rks_data.get("officials_project_key"),
-        "prime_cost": boq_data.get("prime_cost"),
-        "total_dengan_kr": boq_data.get("total_dengan_kr"),
+        "prime_cost": value_of("prime_cost"),
+        "total_dengan_kr": value_of("total_dengan_kr"),
+        "total_dengan_kr_tidak_dibulatkan": (dp3_data.get("dp3_fields") or {}).get("_extra", {}).get(
+            "total_dengan_kr_tidak_dibulatkan"),
+        "tkdn_minimal": value_of("tkdn_minimal"),
+        "metode_pemenuhan": value_of("metode_pemenuhan"),
+        "jenis_kontrak": value_of("jenis_kontrak"),
+        "golongan_usaha": value_of("golongan_usaha"),
+        "jangka_waktu_hari": value_of("jangka_waktu_hari"),
+        "field_status": field_status,
+        "field_sources": field_sources,
         "boq_items": boq_data.get("items", []),
         "base_context_summary": base_summary,
         "combined_context_summary": "\n\n".join(full_context_parts),
-        "sources": {**rks_data.get("sources", {}), **boq_data.get("sources", {})},
-        "issues": rks_data.get("issues", []) + boq_data.get("issues", []) + dp3_issues,
+        "sources": {**rks_data.get("sources", {}), **boq_data.get("sources", {}), **field_sources},
+        "issues": rks_data.get("issues", []) + boq_issues + dp3_issues + missing_issues
+                  + (dp3_data.get("dp3_fields") or {}).get("_issues", []),
         "dp3_summary": dp3_data.get("dp3_summary", ""),
+        "dp3_summary_source": dp3_data.get("dp3_summary_source"),
         "dp3_file_summaries": dp3_data.get("dp3_file_summaries", []),
         "dp3_files_processed": dp3_data.get("files_processed", []),
         "dp3_files_skipped": dp3_data.get("files_skipped", []),
+        "dp3_documents": dp3_data.get("dp3_documents", []),
     }
 
 
