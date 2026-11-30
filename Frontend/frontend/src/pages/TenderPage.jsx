@@ -13,7 +13,8 @@ import {
   X,
   RotateCcw,
 } from 'lucide-react'
-import { tenderService, getErrorMessage } from '../services/api'
+import { jobService, tenderService, getErrorMessage } from '../services/api'
+import { JobProgress, JobError } from '../components/JobStatus'
 import './FormPage.css'
 
 function FieldGroup({ label, children, hint, status }) {
@@ -59,6 +60,8 @@ export default function TenderPage() {
   const [extracting, setExtracting] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState(null)
+  const [retryAction, setRetryAction] = useState(null)
+  const [jobInfo, setJobInfo] = useState(null)
   const [result, setResult] = useState(null)
 
   const [form, setForm] = useState({
@@ -92,6 +95,8 @@ export default function TenderPage() {
 
   const handleExtract = async () => {
     setError(null)
+    setRetryAction(null)
+    setJobInfo(null)
     setExtracting(true)
     try {
       const fd = new FormData()
@@ -101,7 +106,7 @@ export default function TenderPage() {
         dp3Files.forEach(f => fd.append('dp3_files', f))
       }
 
-      const data = await tenderService.extractContext(fd)
+      const data = await jobService.extractContext(fd, { onProgress: setJobInfo })
 
       const dp3Text = data.dp3_summary || ''
       const baseText = data.base_context_summary || ''
@@ -129,8 +134,10 @@ export default function TenderPage() {
       setStep(2)
     } catch (e) {
       setError(getErrorMessage(e, 'Gagal mengekstrak konteks dari dokumen.'))
+      setRetryAction(() => handleExtract)
     } finally {
       setExtracting(false)
+      setJobInfo(null)
     }
   }
 
@@ -162,8 +169,10 @@ export default function TenderPage() {
   }
 
   const handleGenerate = async (e) => {
-    e.preventDefault()
+    e?.preventDefault?.()
     setError(null)
+    setRetryAction(null)
+    setJobInfo(null)
     setGenerating(true)
     try {
       const payload = {
@@ -172,13 +181,15 @@ export default function TenderPage() {
         total_dengan_kr: form.total_dengan_kr ? parseFloat(form.total_dengan_kr) : null,
         tkdn_minimal: parseFloat(form.tkdn_minimal) || 0,
       }
-      const data = await tenderService.generate(payload)
+      const data = await jobService.generateTender(payload, { onProgress: setJobInfo })
       setResult(data)
       setStep(3)
     } catch (e) {
       setError(getErrorMessage(e, 'Gagal menghasilkan Dokumen Tender.'))
+      setRetryAction(() => handleGenerate)
     } finally {
       setGenerating(false)
+      setJobInfo(null)
     }
   }
 
@@ -209,12 +220,9 @@ export default function TenderPage() {
         ))}
       </div>
 
-      {error && (
-        <div className="form-error">
-          <AlertCircle size={15} />
-          <span>{error}</span>
-        </div>
-      )}
+      <JobError message={error} onRetry={retryAction ? () => retryAction() : null}
+                disabled={extracting || generating} />
+      <JobProgress info={extracting || generating ? jobInfo : null} />
 
       {/* Step 1: Upload */}
       {step === 1 && (
