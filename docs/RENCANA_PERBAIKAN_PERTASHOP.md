@@ -90,3 +90,38 @@ Fase 3 dan 4 bisa dikerjakan paralel setelah fase 1 selesai. Fase 3 bergantung p
 - Daftar pilihan kualifikasi CSMS dan golongan usaha (sudah diketahui, perlu ditulis dalam format yang bisa dipakai form).
 - Lokasi penyimpanan file DP3 contoh dan contoh RKS Word untuk pengujian (jangan di-commit bila berisi data internal).
 - Biaya cold start: hasil hitungan untuk keputusan minimal replica.
+
+---
+
+## 6. Status pengerjaan (1 Des 2026)
+
+### Fase 0: hasil reproduksi network error
+| Uji | File | MB | Durasi | HTTP | Catatan |
+|---|---|---|---|---|---|
+| DP3 asli, 21 file sekaligus (mulai dari replica 0) | 21 | 29,9 | 51,5 dtk | 200 | 17 diproses, 4 dilewati |
+| DP3 asli dalam 1 ZIP | 1 | 17,1 | 6,0 dtk | 200 | 17 diproses, 4 dilewati, ringkasan lebih pendek |
+| DP3 asli, folder "DP3 After Pratender" | 14 | 20,4 | 43,2 dtk | 200 | 13 diproses, 1 dilewati |
+| DP3 tiruan S/M/L/ZIP (sub agent) | 2–6 | 0,6–73 | 33–80 dtk | 200 | PDF scan dilewati; cold start 80 dtk |
+
+- **Network error tidak terulang** dari jaringan kami, termasuk saat cold start. Semua uji jauh di bawah batas 180/240 dtk.
+- Log production 27 Nov: **tidak ada satu pun request tender** yang tercatat, sementara request kecil lain (chat, amandemen) dari sesi yang sama tercatat sukses. Artinya request upload klien tidak pernah sampai ke backend.
+- Dugaan kerja: upload diblokir/terputus di **jaringan klien** (proxy/firewall/DLP kantor), atau cold start + upload lambat. Belum terbukti; perlu uji dari jaringan klien.
+- Temuan kualitas data DP3 asli (penting untuk C6):
+  - Field kunci **tidak terekstrak**: `nama_pengadaan` kosong, `resiko_csms` dan `prime_cost` null, walau OE dan BoQ (.xlsx) ada.
+  - 2 PDF ABL PPN **terkunci password**.
+  - "4. Lampiran RKS Aspek Teknis ....docx" sebenarnya **Word 97-2003 (.doc)** berekstensi .docx; bisa dikonversi LibreOffice.
+  - `.csv` tidak didukung. File "[Fully Signed]" kemungkinan hasil scan.
+  - Jalur ZIP menghasilkan ringkasan lebih pendek dari upload per file (perlu dicek).
+
+### Gelombang 1
+| Pekerjaan | Status | Commit / branch |
+|---|---|---|
+| Bug generate tender saat HPS kosong | Selesai, 3 test baru lolos | `1effa49` di `perbaikan-pertashop` |
+| Biaya cold start | Dipilih opsi B (jam kerja). Aturan cron Azure ditolak (environment *express*), diganti workflow GitHub Actions terjadwal dengan login OIDC; identitas `pertamina-backend-scheduler` (role Contributor hanya di Container App) | `79798a7` di `perbaikan-pertashop` |
+| Fase 5: Knowledge Base (sub agent) | Kode selesai, 39 test lolos, `npm run build` sukses. Belum dipakai di production | `27a8954` di `fase-5-kb` |
+
+### Risiko yang perlu diputuskan sebelum fase 5 ke production
+- Scope OAuth `drive` (penuh) pada akun pribadi `mahsanulfurqon8@gmail.com` memberi backend akses baca/tulis ke **seluruh** Drive akun itu. Disarankan akun Google khusus KB.
+- Endpoint `/api/gdrive/*`, termasuk `/upload` yang baru, **tanpa autentikasi**: siapa pun yang tahu URL backend bisa menulis ke Drive dan Supabase.
+- Klasifikasi heuristik lemah (23 dari 39 file perlu konfirmasi; beberapa RKS terklasifikasi DT & RK). Jalankan dry-run dengan LLM sebelum `--apply`.
+- `Frontend/frontend/node_modules` ter-track git dan rusak (vite gagal jalan di worktree).
