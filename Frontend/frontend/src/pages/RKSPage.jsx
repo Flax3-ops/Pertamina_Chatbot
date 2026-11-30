@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
-import { FileText, AlertCircle, CheckCircle, Download, ExternalLink, Loader2 } from 'lucide-react'
-import { rksService, getErrorMessage } from '../services/api'
+import { FileText, CheckCircle, Download, ExternalLink, Loader2 } from 'lucide-react'
+import { jobService, rksService, getErrorMessage } from '../services/api'
+import { JobProgress, JobError } from '../components/JobStatus'
 import './FormPage.css'
 
 export default function RKSPage() {
@@ -9,14 +10,18 @@ export default function RKSPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
+  const [jobInfo, setJobInfo] = useState(null)
+  const [canRetry, setCanRetry] = useState(false)
 
   const handleGenerate = async (e) => {
-    e.preventDefault()
+    e?.preventDefault?.()
     setError(null)
+    setCanRetry(false)
     setResult(null)
+    setJobInfo(null)
     setLoading(true)
     try {
-      const data = await rksService.generate({ query, source_id: sourceId })
+      const data = await jobService.generateRks({ query, source_id: sourceId }, { onProgress: setJobInfo })
       if (data.status === 'gagal') {
         setError(data.message || 'Pembuatan RKS gagal diproses.')
       } else {
@@ -24,8 +29,10 @@ export default function RKSPage() {
       }
     } catch (err) {
       setError(getErrorMessage(err, 'Terjadi kesalahan saat membuat RKS.'))
+      setCanRetry(true)
     } finally {
       setLoading(false)
+      setJobInfo(null)
     }
   }
 
@@ -41,12 +48,8 @@ export default function RKSPage() {
         </div>
       </div>
 
-      {error && (
-        <div className="form-error">
-          <AlertCircle size={15} />
-          <span>{error}</span>
-        </div>
-      )}
+      <JobError message={error} onRetry={canRetry ? () => handleGenerate() : null} disabled={loading} />
+      <JobProgress info={loading ? jobInfo : null} />
 
       <form className="form-card" onSubmit={handleGenerate}>
         <div className="field-group">

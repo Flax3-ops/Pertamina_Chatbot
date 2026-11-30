@@ -8,6 +8,7 @@ from tools.rks.catalog import public_source
 from tools.rks.service import (create_document, get_document, artifact_file,
                                search_sources, list_sources, list_documents)
 from tools.rks.retrieval import search_evidence
+from api import jobs
 
 router = APIRouter(prefix="/api/rks", tags=["RKS"])
 
@@ -49,6 +50,16 @@ def search(payload: RKSSearchRequest):
 @router.post("/generate")
 def generate(payload: RKSRequest):
     return create_document(payload.query, payload.source_id)
+
+
+@router.post("/generate/jobs")
+def generate_job(payload: RKSRequest):
+    """Versi job dari generate: mengembalikan {job_id}; hasil lewat GET /api/jobs/{job_id}."""
+    def _run():
+        jobs.report_progress("Mencari acuan dan menyusun RKS dengan AI (bisa beberapa menit)", 10)
+        return create_document(payload.query, payload.source_id)
+    job_id = jobs.submit("rks-generate", _run)
+    return {"job_id": job_id, "status": "queued"}
 
 
 @router.get("/generated")

@@ -6,12 +6,14 @@ Provides RESTful endpoints to extract context from RKS/BOQ and generate formal D
 import os
 import io
 import hashlib
+import threading
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from dotenv import load_dotenv
@@ -26,6 +28,8 @@ from api.rks import router as rks_router
 from api.chat import router as chat_router
 from api.gdrive import router as gdrive_router
 from api.amendment import router as amendment_router
+from api import jobs
+from api.jobs import router as jobs_router
 
 load_dotenv()
 
@@ -47,6 +51,7 @@ app.include_router(rks_router)
 app.include_router(chat_router)
 app.include_router(gdrive_router)
 app.include_router(amendment_router)
+app.include_router(jobs_router)
 
 # Enable CORS for Streamlit / Frontend access
 app.add_middleware(
@@ -115,6 +120,17 @@ def get_recent_rks():
     return {"files": docx_files[:10]}
 
 
+async def _read_extract_uploads(rks_file, boq_file, dp3_files) -> Dict[str, Any]:
+    """Baca semua upload menjadi bytes (UploadFile tidak boleh dipakai setelah request selesai)."""
+    return {
+        "rks_name": rks_file.filename if rks_file and rks_file.filename else None,
+        "rks_bytes": await rks_file.read() if rks_file and rks_file.filename else None,
+        "boq_name": boq_file.filename if boq_file and boq_file.filename else None,
+        "boq_bytes": await boq_file.read() if boq_file and boq_file.filename else None,
+        "dp3_tuples": [(f.filename, await f.read()) for f in (dp3_files or []) if f and f.filename],
+    }
+
+
 @app.post("/api/tender/extract-context")
 async def extract_context(
     rks_file: Optional[UploadFile] = File(None),
@@ -126,6 +142,31 @@ async def extract_context(
     """
     Extracts project metadata, CSMS risk, scope of work, HPS, and DP3 supporting documents from uploaded files.
     """
+    uploads = await _read_extract_uploads(rks_file, boq_file, dp3_files)
+    return await run_in_threadpool(_extract_context_sync, rks_filepath=rks_filepath,
+                                   rks_artifact_id=rks_artifact_id, **uploads)
+
+
+@app.post("/api/tender/extract-context/jobs")
+async def extract_context_job(
+    rks_file: Optional[UploadFile] = File(None),
+    rks_filepath: Optional[str] = Form(None),
+    boq_file: Optional[UploadFile] = File(None),
+    rks_artifact_id: Optional[str] = Form(None),
+    dp3_files: Optional[List[UploadFile]] = File(None),
+):
+    """Versi job dari extract-context: mengembalikan {job_id}; hasil lewat GET /api/jobs/{job_id}."""
+    uploads = await _read_extract_uploads(rks_file, boq_file, dp3_files)
+    job_id = jobs.submit("extract-context", _extract_context_sync, rks_filepath=rks_filepath,
+                         rks_artifact_id=rks_artifact_id, **uploads)
+    return {"job_id": job_id, "status": "queued"}
+
+
+def _extract_context_sync(*, rks_name=None, rks_bytes=None, rks_filepath=None, boq_name=None,
+                          boq_bytes=None, rks_artifact_id=None, dp3_tuples=None) -> Dict[str, Any]:
+    """Logika ekstraksi sinkron (dipakai endpoint lama lewat threadpool dan versi job)."""
+    content = rks_bytes
+    dp3_tuples = list(dp3_tuples or [])
     rks_data: Dict[str, Any] = {}
     boq_data: Dict[str, Any] = {}
     dp3_data: Dict[str, Any] = {
@@ -136,9 +177,9 @@ async def extract_context(
     }
 
     # 1. Process RKS
-    if rks_file and rks_file.filename:
-        content = await rks_file.read()
-        rks_data = extract_rks_info(content, filename=rks_file.filename)
+    jobs.report_progress("Membaca dokumen RKS", 10)
+    if rks_bytes is not None:
+        rks_data = extract_rks_info(rks_bytes, filename=rks_name)
     elif rks_filepath and os.path.exists(rks_filepath):
         rks_data = extract_rks_info(rks_filepath)
     if rks_artifact_id and rks_data:
@@ -146,7 +187,7 @@ async def extract_context(
         try:
             manifest = get_document(rks_artifact_id)
             artifact_docx = artifact_file(rks_artifact_id, "docx")
-            if not rks_file or hashlib.sha256(content).hexdigest() != hashlib.sha256(artifact_docx.read_bytes()).hexdigest():
+            if rks_bytes is None or hashlib.sha256(content).hexdigest() != hashlib.sha256(artifact_docx.read_bytes()).hexdigest():
                 rks_data.setdefault("issues", []).append("Berkas RKS tidak cocok dengan artifact; CSMS manifest diabaikan.")
             else:
                 rks_data["officials_project_key"] = f"rks:{rks_artifact_id}"
@@ -163,26 +204,22 @@ async def extract_context(
             rks_data.setdefault("issues", []).append("Manifest RKS tidak tersedia untuk verifikasi CSMS.")
 
     # 2. Process BOQ
-    if boq_file and boq_file.filename:
-        content = await boq_file.read()
-        boq_data = extract_boq_info(content, filename=boq_file.filename)
+    if boq_bytes is not None:
+        jobs.report_progress("Membaca BoQ", 25)
+        boq_data = extract_boq_info(boq_bytes, filename=boq_name)
 
     user_rks_given, user_boq_given = bool(rks_data), bool(boq_data)
-    dp3_tuples = []
 
     # 3. Process DP3 (Dokumen Pendukung Pemilihan Pengadaan)
-    if dp3_files:
-        for f in dp3_files:
-            if f and f.filename:
-                raw_bytes = await f.read()
-                dp3_tuples.append((f.filename, raw_bytes))
-        if dp3_tuples:
-            dp3_data = extract_dp3_info(dp3_tuples)
-            # Berkas RKS/BoQ yang diunggah pengguna tetap menang; DP3 hanya mengisi yang belum ada.
-            if not rks_data and dp3_data.get("rks_info"):
-                rks_data = dp3_data["rks_info"]
-            if not boq_data and dp3_data.get("boq_info"):
-                boq_data = dp3_data["boq_info"]
+    if dp3_tuples:
+        jobs.report_progress("Menganalisis dokumen pendukung (DP3), tahap ini bisa beberapa menit", 40)
+        dp3_data = extract_dp3_info(dp3_tuples)
+        # Berkas RKS/BoQ yang diunggah pengguna tetap menang; DP3 hanya mengisi yang belum ada.
+        if not rks_data and dp3_data.get("rks_info"):
+            rks_data = dp3_data["rks_info"]
+        if not boq_data and dp3_data.get("boq_info"):
+            boq_data = dp3_data["boq_info"]
+    jobs.report_progress("Menyusun hasil", 90)
 
     # Merge context summaries
     context_parts = []
@@ -255,6 +292,22 @@ def generate_tender(payload: TenderGenerateRequest):
     """
     Generates Dokumen Tender JSON via LLM and renders it into a formal Pertamina DOCX file.
     """
+    return _generate_tender_sync(payload)
+
+
+@app.post("/api/tender/generate/jobs")
+def generate_tender_job(payload: TenderGenerateRequest):
+    """Versi job dari generate: mengembalikan {job_id}; hasil lewat GET /api/jobs/{job_id}."""
+    job_id = jobs.submit("tender-generate", _generate_tender_sync, payload)
+    return {"job_id": job_id, "status": "queued"}
+
+
+# Generator memakai state global (_active_tender_store["current_draft"]) antara generate lalu export,
+# jadi dua proses tender tidak boleh berjalan bersamaan.
+_TENDER_LOCK = threading.Lock()
+
+
+def _generate_tender_sync(payload: TenderGenerateRequest):
     try:
         requested_filename = (payload.output_filename or "").strip()
         if (
@@ -281,22 +334,25 @@ def generate_tender(payload: TenderGenerateRequest):
         missing_fields = [name for name, value in optional_fields.items()
                           if not value or not str(value).strip()]
 
-        # 1. Generate tender document draft via LLM
-        msg = generate_tender_document.invoke(kwargs)
-        if "Error" in msg:
-            raise HTTPException(status_code=500, detail=msg)
+        with _TENDER_LOCK:
+            jobs.report_progress("Menyusun draft dokumen tender dengan AI (bisa beberapa menit)", 15)
+            # 1. Generate tender document draft via LLM
+            msg = generate_tender_document.invoke(kwargs)
+            if "Error" in msg:
+                raise HTTPException(status_code=500, detail=msg)
 
-        # 2. Inject BOQ items into Lampiran 5B if provided
-        draft = _active_tender_store.get("current_draft")
-        if draft and payload.boq_items:
-            draft["lampiran_5b_boq_items"] = payload.boq_items
+            # 2. Inject BOQ items into Lampiran 5B if provided
+            draft = _active_tender_store.get("current_draft")
+            if draft and payload.boq_items:
+                draft["lampiran_5b_boq_items"] = payload.boq_items
 
-        # 3. Export to DOCX
-        output_filename = payload.output_filename or ""
-        export_msg = export_tender_to_docx.invoke({"output_filename": output_filename})
+            # 3. Export to DOCX
+            jobs.report_progress("Membuat berkas DOCX", 75)
+            output_filename = payload.output_filename or ""
+            export_msg = export_tender_to_docx.invoke({"output_filename": output_filename})
 
-        if "Error" in export_msg:
-            raise HTTPException(status_code=500, detail=export_msg)
+            if "Error" in export_msg:
+                raise HTTPException(status_code=500, detail=export_msg)
 
         # Extract file path
         file_path = export_msg.replace("📄 File: ", "").strip()
