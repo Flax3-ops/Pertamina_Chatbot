@@ -125,3 +125,52 @@ Fase 3 dan 4 bisa dikerjakan paralel setelah fase 1 selesai. Fase 3 bergantung p
 - Endpoint `/api/gdrive/*`, termasuk `/upload` yang baru, **tanpa autentikasi**: siapa pun yang tahu URL backend bisa menulis ke Drive dan Supabase.
 - Klasifikasi heuristik lemah (23 dari 39 file perlu konfirmasi; beberapa RKS terklasifikasi DT & RK). Jalankan dry-run dengan LLM sebelum `--apply`.
 - `Frontend/frontend/node_modules` ter-track git dan rusak (vite gagal jalan di worktree).
+
+### Gelombang 2: ekstraksi field DP3 (selesai, 1 Des 2026)
+- Branch `gel2-dp3`, commit `0fa19ab`. Belum digabung ke `perbaikan-pertashop`.
+- Dari DP3 asli (diuji lokal): nama pengadaan, CSMS, Prime Cost (dari OE), Total HPS + K&R (pembulatan),
+  TKDN, metode pemenuhan, jenis kontrak, jangka waktu, dan 657 item BoQ terisi; golongan usaha ditandai "tidak ditemukan".
+- Respons `extract-context` menambah `field_status`/`field_sources`; halaman Tender menampilkan sumber atau "tidak ditemukan".
+- Belum teruji di production: konversi `.doc` berekstensi `.docx` lewat LibreOffice.
+- Perlu konfirmasi klien: Total HPS + K&R memakai angka pembulatan atau sebelum pembulatan.
+
+### Status restrukturisasi folder KB
+- Excel tinjauan: `sample_klien\review_klasifikasi_kb.xlsx` (di luar repo). Keputusan: usulan AI dengan confidence ≥ 0,6 dianggap lulus
+  (`--min-confidence 0.6`, commit `e916efe` di `fase-5-kb`). Dry-run: 38 dari 39 file punya folder tujuan.
+- **Ditunda**: `--apply` dijalankan bersamaan dengan login admin, sebelum fase 5 masuk production. Prasyarat: folder dibagikan ke
+  `kb.pertashop@gmail.com` (Editor), akun jadi test user OAuth, login OAuth akun KB.
+
+---
+
+## 7. Rencana gelombang 3 (disiapkan 1 Des 2026, belum dieksekusi)
+
+**Basis branch:** `perbaikan-pertashop` setelah `gel2-dp3` digabung (fase 3 memakai hasil ekstraksi DP3). `fase-5-kb` tidak ikut.
+
+| Urutan | Pekerjaan | Pelaksana | Worktree/branch |
+|---|---|---|---|
+| 3a | Pola job di background: endpoint mengembalikan `job_id`, status/progres, hasil; dipakai ekstraksi DP3, generate RKS, generate tender/RK | Sesi utama (Opus) | `gel3-jobs` |
+| 3b | Fase 2: Generate RKS (B1–B11) | Sub agent Sonnet 5.5 | `gel3-rks` (setelah 3a) |
+| 3c | Fase 3: Tender & RK tanpa sambungan dari RKS (C2b–C9) | Sub agent Sonnet 5.5 | `gel3-tender` (setelah 3a) |
+| 3d | Sambungan B11 → C1a dan uji alur penuh | Sesi utama | integrasi di `perbaikan-pertashop` |
+
+**Keputusan untuk gelombang 3**
+| Topik | Keputusan |
+|---|---|
+| Acuan struktur bab RKS | "RKS RK Docgen" dan "Lampiran RKS Aspek Teknis" dari DP3 klien (`sample_klien\dp3`, dibaca lokal, tidak di-commit). Disesuaikan bila contoh RKS Word datang |
+| Pilihan form RKS (B2) | CSMS: Tinggi / Sedang / Rendah. Golongan usaha: Kecil / Menengah / Besar |
+| Unduhan DT & RK (C9) | Dua file terpisah (asumsi sementara, menunggu konfirmasi klien) |
+
+**Ruang lingkup 3b (Generate RKS)**
+- Form 3 field wajib (judul, CSMS, golongan usaha); Next aktif hanya bila lengkap. Upload pendukung opsional (banyak file).
+- Jenis pengadaan (Barang / Jasa / Barang & Jasa) diklasifikasi dari judul, tidak ditanyakan.
+- Penyusunan isi **per bab** oleh AI (dengan referensi KB bila ada, tetap layak tanpa referensi), mengikuti struktur bab acuan; berjalan sebagai job.
+- Preview, revisi lewat chat yang hanya mengubah bagian yang diminta, unduh DOCX, tombol "Generate Dokumen Tender & Rancangan Kontrak" membawa data ke C.
+
+**Ruang lingkup 3c (Tender & RK)**
+- Bagian info (judul, CSMS, golongan usaha) menggantikan slot "File RKS" dan "File BOQ"; jalur C1b: judul manual.
+- DP3 satu-satunya upload; form DT terisi dari `field_status` gelombang 2, field kosong ditandai, semua bisa dikoreksi.
+- Rancangan Kontrak: Lampiran B = ruang lingkup RKS persis; Lampiran C & D dari OE (termasuk MPL/jumlah hari); jangka waktu dari RKS;
+  nomor, pemenang, harga, tanda tangan dikosongkan. Preview dan unduh dua file.
+
+**Masih menunggu klien (tidak menghambat mulai, dicatat sebagai asumsi)**: field DT wajib, arti OC/LC (Lampiran A),
+Total HPS pembulatan vs tidak, format form evaluasi (B3).
