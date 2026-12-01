@@ -32,6 +32,10 @@ OLE_MAGIC = b"\xd0\xcf\x11\xe0"
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".doc", ".xlsx", ".xls", ".csv", ".txt"}
 
 REASON_DOC_NO_CONVERTER = "format Word lama (.doc); konversi butuh LibreOffice"
+REASON_ENCRYPTED_DRM = ("dokumen Office terenkripsi/dilindungi hak akses (IRM/DRM); "
+                        "tidak bisa dibaca, minta versi tanpa proteksi atau PDF")
+REASON_ENCRYPTED_PASSWORD = ("dokumen Office terkunci password; tidak bisa dibaca, "
+                             "minta versi tanpa password atau PDF")
 REASON_PDF_LOCKED = "PDF terkunci password"
 REASON_PDF_SCAN = "PDF hasil scan, butuh OCR"
 REASON_ATTENDANCE = "daftar hadir/absensi (data pribadi, tidak relevan untuk dokumen tender)"
@@ -45,6 +49,31 @@ def find_soffice() -> Optional[str]:
     return os.getenv("SOFFICE_PATH") or shutil.which("soffice") or shutil.which("libreoffice")
 
 
+_ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
+_DRM_DATASPACE = "DRMEncryptedDataSpace".encode("utf-16-le")
+
+
+def encrypted_office_reason(raw: bytes) -> Optional[str]:
+    """Alasan skip bila `raw` adalah dokumen OOXML terenkripsi (kontainer OLE berisi EncryptedPackage).
+
+    Berkas seperti ini berheader OLE persis seperti .doc lama, tetapi isinya DOCX/XLSX terenkripsi
+    (password atau IRM/DRM), sehingga LibreOffice tidak bisa membukanya.
+    """
+    if not raw.startswith(OLE_MAGIC) or _ENCRYPTED_PACKAGE not in raw:
+        return None
+    return REASON_ENCRYPTED_DRM if _DRM_DATASPACE in raw else REASON_ENCRYPTED_PASSWORD
+
+
+def _summarize_output(*chunks: bytes, limit: int = 300) -> str:
+    lines = []
+    for chunk in chunks:
+        for line in chunk.decode("utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if line and "javaldx" not in line:
+                lines.append(line)
+    return " / ".join(lines)[-limit:]
+
+
 def convert_doc_to_docx(raw: bytes, timeout: int = 90) -> bytes:
     """Konversi Word lama (.doc) ke DOCX dengan LibreOffice headless."""
     executable = find_soffice()
@@ -56,14 +85,20 @@ def convert_doc_to_docx(raw: bytes, timeout: int = 90) -> bytes:
         out_dir = Path(tmp) / "out"
         out_dir.mkdir()
         profile = Path(tmp) / "profile"
-        subprocess.run(
-            [executable, f"-env:UserInstallation={profile.as_uri()}", "--headless",
-             "--convert-to", "docx", "--outdir", str(out_dir), str(src)],
-            check=True, timeout=timeout, capture_output=True,
-        )
+        try:
+            proc = subprocess.run(
+                [executable, f"-env:UserInstallation={profile.as_uri()}", "--headless",
+                 "--convert-to", "docx", "--outdir", str(out_dir), str(src)],
+                timeout=timeout, capture_output=True,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"LibreOffice melebihi batas waktu {timeout} detik") from None
         produced = out_dir / "input.docx"
-        if not produced.exists():
-            raise RuntimeError("LibreOffice tidak menghasilkan berkas DOCX")
+        if proc.returncode != 0 or not produced.exists():
+            detail = _summarize_output(proc.stderr, proc.stdout)
+            raise RuntimeError(
+                f"LibreOffice tidak menghasilkan berkas DOCX (kode keluar {proc.returncode}"
+                + (f"; {detail}" if detail else "") + ")")
         return produced.read_bytes()
 
 
@@ -181,6 +216,10 @@ def read_document(filename: str, raw: bytes) -> Dict[str, Any]:
     try:
         fmt = detect_format(filename, raw)
         result["format"] = fmt
+        encrypted = encrypted_office_reason(raw)
+        if encrypted:
+            result["skip_reason"] = encrypted
+            return result
         if fmt == "unknown":
             ext = Path(filename).suffix.lower()
             result["skip_reason"] = (f"Format {ext or 'tanpa ekstensi'} tidak didukung "
