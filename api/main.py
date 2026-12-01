@@ -24,6 +24,9 @@ from tools.tender.dp3_fields import build_field_status
 from tools.tender.docx import OUTPUT_DIR
 from tools.tender.docx import render_contract_to_docx_bytes
 from tools.tender.contract_archive import ContractArchive
+from tools.tender.contract import render_rancangan_kontrak_docx
+from tools.tender.docx_preview import docx_blocks
+from tools.tender.paket import load_paket
 from api.rks import router as rks_router
 from api.chat import router as chat_router
 from api.gdrive import router as gdrive_router
@@ -90,6 +93,35 @@ class TenderGenerateRequest(BaseModel):
     boq_items: Optional[List[Dict[str, Any]]] = None
     rks_artifact_id: Optional[str] = None
     output_filename: Optional[str] = ""
+    # Gelombang 3c (opsional; klien lama tidak perlu mengirim)
+    golongan_usaha: str = Field(default="", pattern="^(|Kecil|Menengah|Besar)$")
+    jangka_waktu_hari: Optional[int] = Field(default=None, ge=0)
+    # True: Dokumen Tender tanpa Bagian B; Rancangan Kontrak dibuat terpisah lewat /api/tender/contract/jobs.
+    separate_contract: bool = False
+
+
+class ContractRequest(BaseModel):
+    """Data untuk Rancangan Kontrak (DOCX terpisah). Semua field opsional kecuali judul; kosong = placeholder."""
+    nama_pengadaan: str = Field(min_length=1)
+    nomor_tender: str = ""
+    nomor_kontrak: str = ""
+    resiko_csms: str = Field(default="", pattern="^(|Tinggi|Sedang|Rendah)$")
+    golongan_usaha: str = Field(default="", pattern="^(|Kecil|Menengah|Besar)$")
+    jenis_kontrak: str = ""
+    prime_cost: Optional[float] = Field(default=None, ge=0)
+    total_dengan_kr: Optional[float] = Field(default=None, ge=0)
+    tkdn_minimal: Optional[float] = Field(default=None, ge=0, le=100)
+    jangka_waktu_hari: Optional[int] = Field(default=None, ge=0)
+    mpa_hari: Optional[int] = Field(default=None, ge=0)
+    pejabat_berwenang: str = ""
+    pengawas_pekerjaan: str = ""
+    boq_items: Optional[List[Dict[str, Any]]] = None
+    rks_artifact_id: Optional[str] = None
+    # Dipakai hanya bila artifact RKS tidak menyediakan teks lingkup (paket/ekstraksi DOCX).
+    lingkup_teks: Optional[str] = None
+    lingkup_sumber: str = ""
+    tender_filename: str = ""
+    output_filename: Optional[str] = ""
 
 
 @app.get("/api/health")
@@ -110,7 +142,7 @@ def get_recent_rks():
 
     docx_files = []
     for f in sorted(OUTPUT_DIR.glob("*.docx"), key=os.path.getmtime, reverse=True):
-        if not f.name.startswith("Dokumen_Tender"):
+        if not f.name.startswith(("Dokumen_Tender", "Rancangan_Kontrak")):
             docx_files.append({
                 "filename": f.name,
                 "filepath": str(f.resolve()),
@@ -210,6 +242,14 @@ def _extract_context_sync(*, rks_name=None, rks_bytes=None, rks_filepath=None, b
 
     user_rks_given, user_boq_given = bool(rks_data), bool(boq_data)
 
+    # Paket pengadaan dari artifact RKS (?rks=<id>): judul, CSMS, golongan usaha, jangka waktu, lingkup.
+    paket = None
+    if rks_artifact_id and rks_bytes is None and not rks_filepath:
+        try:
+            paket = load_paket(rks_artifact_id)
+        except (OSError, ValueError, KeyError):
+            rks_data.setdefault("issues", []).append("Artifact RKS tidak ditemukan; isi data paket manual.")
+
     # 3. Process DP3 (Dokumen Pendukung Pemilihan Pengadaan)
     if dp3_tuples:
         jobs.report_progress("Menganalisis dokumen pendukung (DP3), tahap ini bisa beberapa menit", 40)
@@ -239,12 +279,20 @@ def _extract_context_sync(*, rks_name=None, rks_bytes=None, rks_filepath=None, b
         value = data.get(field) if given else None
         return value, (data.get("sources", {}).get(field) if value not in (None, "") else None)
 
-    field_status = build_field_status({
+    user_values = {
         "nama_pengadaan": _user("nama_pengadaan", rks_data, user_rks_given),
         "resiko_csms": _user("resiko_csms", rks_data, user_rks_given),
         "prime_cost": _user("prime_cost", boq_data, user_boq_given),
         "total_dengan_kr": _user("total_dengan_kr", boq_data, user_boq_given),
-    }, dp3_data.get("dp3_fields") or {})
+    }
+    if paket:
+        user_rks_given = True
+        where = "paket RKS" if paket["sumber"] == "paket" else "ekstraksi DOCX RKS (artifact tanpa paket)"
+        for field, key in (("nama_pengadaan", "judul"), ("resiko_csms", "kualifikasi_csms"),
+                           ("golongan_usaha", "golongan_usaha"), ("jangka_waktu_hari", "jangka_waktu_hari")):
+            if user_values.get(field, (None, None))[0] in (None, "") and paket.get(key) not in (None, ""):
+                user_values[field] = (paket[key], {"filename": f"RKS-{rks_artifact_id[:8]}", "location": where})
+    field_status = build_field_status(user_values, dp3_data.get("dp3_fields") or {})
     value_of = lambda field: field_status[field]["value"]
     field_sources = {f: v["source"] for f, v in field_status.items() if v.get("source")}
     # DP3 sudah mengisi HPS dari OE: pesan "tidak ditemukan di BOQ" tidak lagi relevan untuk nilai yang terisi.
@@ -255,8 +303,21 @@ def _extract_context_sync(*, rks_name=None, rks_bytes=None, rks_filepath=None, b
                       for v in field_status.values() if v["status"] == "tidak ditemukan"
                       and (dp3_tuples or user_rks_given or user_boq_given)]
 
+    # Teks lingkup untuk Lampiran B RK: paket RKS (persis) > hasil ekstraksi DP3; selalu dengan sumbernya.
+    lingkup = None
+    if paket and paket["ruang_lingkup"]["teks"]:
+        lingkup = {"teks": paket["ruang_lingkup"]["teks"], "sumber": paket["ruang_lingkup"]["sumber"]}
+    elif dp3_data.get("dp3_lingkup"):
+        lingkup = dp3_data["dp3_lingkup"]
+    dp3_extra = (dp3_data.get("dp3_fields") or {}).get("_extra", {})
+
     return {
         "status": "success",
+        "rks_artifact_id": rks_artifact_id if paket else None,
+        "paket": ({k: paket[k] for k in ("sumber", "judul", "kualifikasi_csms", "golongan_usaha", "jenis_pengadaan",
+                                         "jangka_waktu_hari", "tidak_ditemukan")} if paket else None),
+        "lingkup_pekerjaan": lingkup,
+        "mpa_hari": dp3_extra.get("mpa_hari"),
         "nama_pengadaan": value_of("nama_pengadaan") or "",
         "resiko_csms": value_of("resiko_csms"),
         "officials": rks_data.get("officials", {}),
@@ -307,6 +368,10 @@ def generate_tender_job(payload: TenderGenerateRequest):
 _TENDER_LOCK = threading.Lock()
 
 
+class _SkipArchive(Exception):
+    pass
+
+
 def _generate_tender_sync(payload: TenderGenerateRequest):
     try:
         requested_filename = (payload.output_filename or "").strip()
@@ -349,7 +414,9 @@ def _generate_tender_sync(payload: TenderGenerateRequest):
             # 3. Export to DOCX
             jobs.report_progress("Membuat berkas DOCX", 75)
             output_filename = payload.output_filename or ""
-            export_msg = export_tender_to_docx.invoke({"output_filename": output_filename})
+            export_msg = export_tender_to_docx.invoke({
+                "output_filename": output_filename,
+                "include_rancangan_kontrak": not payload.separate_contract})
 
             if "Error" in export_msg:
                 raise HTTPException(status_code=500, detail=export_msg)
@@ -360,6 +427,9 @@ def _generate_tender_sync(payload: TenderGenerateRequest):
         contract_id = None
         contract_archive_warning = None
         try:
+            if payload.separate_contract:
+                # RK dibuat dan diarsipkan oleh job /api/tender/contract/jobs.
+                raise _SkipArchive()
             rks_artifact_id = payload.rks_artifact_id
             if rks_artifact_id:
                 from tools.rks.service import artifact_file
@@ -371,6 +441,8 @@ def _generate_tender_sync(payload: TenderGenerateRequest):
                 contract_docx=render_contract_to_docx_bytes(draft),
                 rks_artifact_id=rks_artifact_id,
             )
+        except _SkipArchive:
+            pass
         except Exception as exc:
             contract_archive_warning = f"Tender berhasil dibuat, tetapi rancangan kontrak belum tersimpan di gudang: {exc}"
 
@@ -381,6 +453,8 @@ def _generate_tender_sync(payload: TenderGenerateRequest):
             "filename": filename,
             "filepath": file_path,
             "download_url": f"/api/tender/download/{filename}",
+            "preview_url": f"/api/tender/preview/{filename}",
+            "contract_separate": payload.separate_contract,
             "contract_id": contract_id,
             "contract_archive_warning": contract_archive_warning,
             "details": {
@@ -396,6 +470,150 @@ def _generate_tender_sync(payload: TenderGenerateRequest):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
+
+
+# ---------------------------------------------------------------------------
+# Gelombang 3c: info paket RKS, Rancangan Kontrak (DOCX terpisah), pratinjau, unduh
+# ---------------------------------------------------------------------------
+
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+@app.get("/api/tender/rks-info/{artifact_id}")
+def rks_info(artifact_id: str):
+    """Paket pengadaan dari artifact RKS (judul, CSMS, golongan usaha, lingkup).
+
+    Memakai objek `paket` di manifest bila ada; artifact lama dibaca dari DOCX RKS (field yang tidak
+    ditemukan terdaftar di `tidak_ditemukan`). Respons memuat `ruang_lingkup.teks` lengkap.
+    """
+    try:
+        return load_paket(artifact_id)
+    except (OSError, ValueError, KeyError):
+        raise HTTPException(status_code=404, detail="Dokumen RKS tidak ditemukan.")
+
+
+def _safe_docx_name(requested: str, default_stem: str, prefix: str) -> str:
+    name = (requested or "").strip()
+    if name in {".", ".."} or "/" in name or "\\" in name:
+        raise HTTPException(status_code=422, detail="output_filename harus berupa nama file tanpa path.")
+    if not name:
+        stem = "".join(c if c.isalnum() or c in (" ", "-", "_") else "_" for c in default_stem)[:50].strip()
+        name = f"{prefix}_{stem or 'Dokumen'}"
+    if not name.lower().endswith(".docx"):
+        name += ".docx"
+    return name
+
+
+def _generate_contract_sync(payload: ContractRequest) -> Dict[str, Any]:
+    name = _safe_docx_name(payload.output_filename, payload.nama_pengadaan, "Rancangan_Kontrak")
+    if not name.startswith("Rancangan_Kontrak"):
+        name = f"Rancangan_Kontrak_{name}"
+    jobs.report_progress("Menyusun Rancangan Kontrak", 20)
+
+    data = payload.model_dump()
+    # Lampiran B: teks lingkup RKS persis. Paket RKS menang; payload hanya cadangan; tidak pernah diringkas.
+    paket = None
+    if payload.rks_artifact_id:
+        try:
+            paket = load_paket(payload.rks_artifact_id)
+        except (OSError, ValueError, KeyError):
+            paket = None
+    if paket:
+        if paket["ruang_lingkup"]["teks"]:
+            data["lingkup_teks"] = paket["ruang_lingkup"]["teks"]
+            data["lingkup_sumber"] = paket["ruang_lingkup"]["sumber"]
+        if not data.get("jangka_waktu_hari") and paket.get("jangka_waktu_hari"):
+            data["jangka_waktu_hari"] = paket["jangka_waktu_hari"]
+    if not (data.get("lingkup_teks") or "").strip():
+        data["lingkup_teks"], data["lingkup_sumber"] = None, ""
+    elif not data.get("lingkup_sumber"):
+        data["lingkup_sumber"] = "input pengguna"
+
+    contract_docx = render_rancangan_kontrak_docx(data)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    (OUTPUT_DIR / name).write_bytes(contract_docx)
+
+    jobs.report_progress("Menyimpan arsip Rancangan Kontrak", 80)
+    contract_id = None
+    archive_warning = None
+    try:
+        rks_artifact_id = payload.rks_artifact_id
+        if rks_artifact_id:
+            from tools.rks.service import artifact_file
+            artifact_file(rks_artifact_id, "docx")
+        tender_name = os.path.basename(payload.tender_filename or "")
+        tender_path = OUTPUT_DIR / tender_name if tender_name else None
+        tender_hash = hashlib.sha256(
+            tender_path.read_bytes() if tender_path and tender_path.is_file() else contract_docx).hexdigest()
+        contract_id = ContractArchive().save(
+            project_name=payload.nama_pengadaan, tender_filename=tender_name, tender_sha256=tender_hash,
+            contract_docx=contract_docx, rks_artifact_id=rks_artifact_id)
+    except Exception as exc:  # arsip gagal tidak boleh menggagalkan unduhan
+        archive_warning = f"Rancangan Kontrak berhasil dibuat, tetapi belum tersimpan di gudang: {exc}"
+
+    missing = []
+    if not payload.prime_cost:
+        missing.append("HPS Prime Cost")
+    if not payload.total_dengan_kr:
+        missing.append("Total HPS")
+    if not data.get("jangka_waktu_hari"):
+        missing.append("Jangka waktu (MPL)")
+    if not payload.mpa_hari:
+        missing.append("Masa pemeliharaan (MPA)")
+    if not data["lingkup_teks"]:
+        missing.append("Lingkup pekerjaan (Lampiran B)")
+    if not payload.boq_items:
+        missing.append("Item BoQ (Lampiran C)")
+    return {
+        "status": "success",
+        "message": "Rancangan Kontrak berhasil dibuat; data yang kosong ditandai placeholder.",
+        "filename": name,
+        "download_url": f"/api/tender/contract/download/{name}",
+        "preview_url": f"/api/tender/preview/{name}",
+        "contract_id": contract_id,
+        "contract_archive_warning": archive_warning,
+        "lingkup_sumber": data["lingkup_sumber"] or None,
+        "missing_fields": missing,
+    }
+
+
+@app.post("/api/tender/contract")
+def generate_contract(payload: ContractRequest):
+    """Buat Rancangan Kontrak (DOCX terpisah dari Dokumen Tender), sinkron."""
+    return _generate_contract_sync(payload)
+
+
+@app.post("/api/tender/contract/jobs")
+def generate_contract_job(payload: ContractRequest):
+    """Versi job: mengembalikan {job_id}; hasil lewat GET /api/jobs/{job_id}."""
+    _safe_docx_name(payload.output_filename, payload.nama_pengadaan, "Rancangan_Kontrak")  # validasi awal
+    job_id = jobs.submit("tender-contract", _generate_contract_sync, payload)
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/api/tender/contract/download/{filename}")
+def download_contract_docx(filename: str):
+    """Unduh Rancangan Kontrak (.docx) hasil /api/tender/contract."""
+    safe_filename = os.path.basename(filename)
+    file_path = OUTPUT_DIR / safe_filename
+    if not safe_filename.startswith("Rancangan_Kontrak") or not file_path.is_file():
+        raise HTTPException(status_code=404, detail=f"File {safe_filename} tidak ditemukan.")
+    return FileResponse(path=str(file_path), filename=safe_filename, media_type=DOCX_MEDIA_TYPE,
+                        content_disposition_type="attachment")
+
+
+@app.get("/api/tender/preview/{filename}")
+def preview_tender_docx(filename: str, max_blocks: int = 3000):
+    """Pratinjau ringkas DOCX (Dokumen Tender atau Rancangan Kontrak) sebagai blok paragraf/tabel."""
+    safe_filename = os.path.basename(filename)
+    file_path = OUTPUT_DIR / safe_filename
+    if not safe_filename.lower().endswith(".docx") or not file_path.is_file():
+        raise HTTPException(status_code=404, detail=f"File {safe_filename} tidak ditemukan.")
+    try:
+        preview = docx_blocks(file_path, max_blocks=max(1, min(max_blocks, 10000)))
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Pratinjau gagal dibuat: {exc}") from exc
+    return {"filename": safe_filename, **preview}
 
 
 @app.get("/api/tender/download/{filename}")

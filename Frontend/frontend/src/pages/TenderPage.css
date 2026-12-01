@@ -1,0 +1,111 @@
+/* Tambahan gaya halaman Dokumen Tender & Rancangan Kontrak (gelombang 3c) */
+
+.tender-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.tender-section-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.tender-missing {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.tender-computed {
+  color: #b45309;
+}
+
+.tender-extra-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.tender-extra-row .field-input {
+  flex: 1;
+}
+
+.tender-add-info {
+  align-self: flex-start;
+}
+
+.tender-issues {
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
+.tender-issues ul {
+  margin: 6px 0 0 18px;
+  padding: 0;
+}
+
+.tender-scope-pre {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+  padding: 10px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 8px;
+}
+
+.tender-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  width: 100%;
+  margin: 12px 0;
+  text-align: left;
+}
+
+.tender-result-card {
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 10px;
+  padding: 14px;
+  min-width: 0;
+}
+
+.tender-result-card h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.tender-result-card .result-filename {
+  word-break: break-all;
+}
+
+.tender-preview {
+  max-height: 420px;
+  overflow: auto;
+  margin-top: 12px;
+  padding: 12px;
+  font-size: 12px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  border-radius: 8px;
+  text-align: left;
+}
+
+.tender-preview p {
+  margin: 0 0 4px;
+  white-space: pre-wrap;
+}
+
+.tender-preview table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 6px 0 10px;
+}
+
+.tender-preview td {
+  border: 1px solid rgba(128, 128, 128, 0.4);
+  padding: 3px 6px;
+  vertical-align: top;
+  white-space: pre-wrap;
+}

@@ -261,3 +261,22 @@ export const rksComposeService = {
 
   get: (artifactId) => api.get(`/rks/${encodeURIComponent(artifactId)}`).then(r => r.data),
 }
+
+// ── Gelombang 3c: paket tender (info RKS, Rancangan Kontrak, pratinjau, unduh) ─────────────────
+/** Endpoint baru Dokumen Tender & Rancangan Kontrak; endpoint lama di atas tidak berubah. */
+export const tenderPackageService = {
+  /** Paket pengadaan dari artifact RKS (judul, CSMS, golongan usaha, lingkup). */
+  rksInfo: (artifactId) =>
+    api.get(`/tender/rks-info/${encodeURIComponent(artifactId)}`).then(r => r.data),
+
+  /** Rancangan Kontrak (DOCX terpisah) lewat job di background. */
+  generateContract: (payload, opts) => runJob(
+    () => api.post('/tender/contract/jobs', payload).then(r => r.data), opts),
+
+  /** Pratinjau ringkas DOCX (DT atau RK) sebagai blok paragraf/tabel. */
+  preview: (filename) =>
+    api.get(`/tender/preview/${encodeURIComponent(filename)}`).then(r => r.data),
+
+  tenderDownloadUrl: (filename) => apiUrl(`/api/tender/download/${encodeURIComponent(filename)}`),
+  contractDownloadUrl: (filename) => apiUrl(`/api/tender/contract/download/${encodeURIComponent(filename)}`),
+}

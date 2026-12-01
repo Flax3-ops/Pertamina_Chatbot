@@ -333,7 +333,7 @@ def extract_dp3_info(files: List[Tuple[str, bytes]]) -> Dict[str, Any]:
 
     empty = {"files_processed": [], "files_skipped": [], "dp3_summary": "", "dp3_file_summaries": [],
              "dp3_documents": [], "dp3_fields": {}, "rks_info": None, "boq_info": None,
-             "dp3_summary_source": None}
+             "dp3_summary_source": None, "dp3_lingkup": None}
     if not files:
         return empty
 
@@ -413,6 +413,19 @@ def extract_dp3_info(files: List[Tuple[str, bytes]]) -> Dict[str, Any]:
                     dp3_fields[field] = {"value": rks_info[field], "source": {**src, "method": "pola teks RKS"},
                                          "alternatives": []}
 
+    # Teks Lingkup Pekerjaan (cadangan untuk Lampiran B Rancangan Kontrak bila tidak ada paket RKS).
+    dp3_lingkup = None
+    from .lingkup import extract_lingkup_text
+    for doc in readable:
+        if doc["role"] not in {"rks", "other"} or not doc.get("text"):
+            continue
+        teks = extract_lingkup_text(doc["text"])
+        # Lampiran RKS aspek teknis diutamakan daripada dokumen RKS/RK gabungan.
+        preferred = bool(re.search(r"aspek\s+teknis|lampiran\s+rks", doc["filename"], re.I))
+        rank = (preferred, len(teks or ""))
+        if teks and (dp3_lingkup is None or rank > dp3_lingkup["_rank"]):
+            dp3_lingkup = {"teks": teks, "sumber": f"DP3: {doc['filename']}", "_rank": rank}
+
     # Daftar item BoQ dari DP3: BoQ xlsx dulu, lalu OE xlsx.
     boq_info = None
     for role in ("boq", "oe"):
@@ -442,4 +455,5 @@ def extract_dp3_info(files: List[Tuple[str, bytes]]) -> Dict[str, Any]:
         "rks_info": rks_info,
         "boq_info": boq_info,
         "dp3_summary_source": summary_source,
+        "dp3_lingkup": ({k: v for k, v in dp3_lingkup.items() if k != "_rank"} if dp3_lingkup else None),
     }

@@ -149,3 +149,17 @@ Gunakan renderer yang sudah ada (`tools/tender/docx.py::_render_bagian_b_rancang
 - Data klien (`sample_klien/`) hanya dibaca lokal; jangan masuk repo/test/commit. Fixture test sintetis.
 - Jangan ubah konfigurasi/production; jangan kirim data klien ke production.
 - Test: `python -m unittest discover -s tests -t .`; build frontend di salinan scratchpad (`node_modules` di repo rusak).
+
+---
+
+## 7. Endpoint 3c yang diimplementasikan (baru; endpoint lama tidak berubah)
+
+| Endpoint | Fungsi |
+|---|---|
+| `GET /api/tender/rks-info/{artifact_id}` | Paket pengadaan dari artifact RKS: memakai `paket` di manifest; artifact lama dibaca dari DOCX RKS (`sumber: "fallback"`). Memuat `tidak_ditemukan` (field yang tidak diketahui) dan `ruang_lingkup.teks`. 404 bila artifact tidak ada. |
+| `POST /api/tender/extract-context[/jobs]` | Form baru yang relevan: hanya `rks_artifact_id` (tanpa berkas RKS) mengisi judul, CSMS, golongan usaha, jangka waktu dari paket. Respons menambah `paket`, `lingkup_pekerjaan {teks, sumber}`, `mpa_hari`, `golongan_usaha`, `jangka_waktu_hari`. |
+| `POST /api/tender/generate[/jobs]` | Field opsional baru: `golongan_usaha`, `jangka_waktu_hari`, `separate_contract` (true: Dokumen Tender tanpa Bagian B, dan tidak mengarsipkan RK; RK dibuat oleh endpoint di bawah). Respons menambah `preview_url`, `contract_separate`. |
+| `POST /api/tender/contract[/jobs]` | Rancangan Kontrak sebagai DOCX terpisah (tanpa LLM). Body: lihat `ContractRequest` di `api/main.py` (`nama_pengadaan` wajib; `rks_artifact_id`, `lingkup_teks`/`lingkup_sumber`, HPS, `jangka_waktu_hari`, `mpa_hari`, `boq_items`, `tender_filename`, ...). Lampiran B = `paket.ruang_lingkup.teks` persis bila artifact membawa teks; bila tidak, `lingkup_teks` dari body (sumber ditandai di dokumen). Mengarsipkan ke `ContractArchive`; kegagalan arsip hanya menjadi `contract_archive_warning`. |
+| `GET /api/tender/contract/download/{filename}` | Unduh RK (.docx); hanya berkas `Rancangan_Kontrak*`. |
+| `GET /api/tender/preview/{filename}` | Pratinjau ringkas DOCX (DT atau RK) sebagai blok paragraf/tabel (JSON, bukan HTML). |
+| `GET /api/tender/download/{filename}` | (lama) unduh Dokumen Tender. |
