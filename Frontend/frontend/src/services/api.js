@@ -245,3 +245,38 @@ export const jobService = {
   generateRks: (payload, opts) => runJob(
     () => api.post('/rks/generate/jobs', payload).then(r => r.data), opts),
 }
+
+// ── RKS: penyusunan per bab dan revisi lewat chat (Gelombang 3b) ──────────────
+
+export const rksComposeService = {
+  /** B2-B6. formData: judul, kualifikasi_csms, golongan_usaha, use_kb, files (banyak). Hasil job = manifest (berisi `paket`). */
+  compose: (formData, opts) => runJob(
+    () => api.post('/rks/compose/jobs', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data), opts),
+
+  /** B9. Hasil job = manifest versi baru (artifact_id baru). */
+  revise: (artifactId, instruksi, opts) => runJob(
+    () => api.post(`/rks/${encodeURIComponent(artifactId)}/revise/jobs`, { instruksi }).then(r => r.data), opts),
+
+  get: (artifactId) => api.get(`/rks/${encodeURIComponent(artifactId)}`).then(r => r.data),
+}
+
+// ── Gelombang 3c: paket tender (info RKS, Rancangan Kontrak, pratinjau, unduh) ─────────────────
+/** Endpoint baru Dokumen Tender & Rancangan Kontrak; endpoint lama di atas tidak berubah. */
+export const tenderPackageService = {
+  /** Paket pengadaan dari artifact RKS (judul, CSMS, golongan usaha, lingkup). */
+  rksInfo: (artifactId) =>
+    api.get(`/tender/rks-info/${encodeURIComponent(artifactId)}`).then(r => r.data),
+
+  /** Rancangan Kontrak (DOCX terpisah) lewat job di background. */
+  generateContract: (payload, opts) => runJob(
+    () => api.post('/tender/contract/jobs', payload).then(r => r.data), opts),
+
+  /** Pratinjau ringkas DOCX (DT atau RK) sebagai blok paragraf/tabel. */
+  preview: (filename) =>
+    api.get(`/tender/preview/${encodeURIComponent(filename)}`).then(r => r.data),
+
+  tenderDownloadUrl: (filename) => apiUrl(`/api/tender/download/${encodeURIComponent(filename)}`),
+  contractDownloadUrl: (filename) => apiUrl(`/api/tender/contract/download/${encodeURIComponent(filename)}`),
+}

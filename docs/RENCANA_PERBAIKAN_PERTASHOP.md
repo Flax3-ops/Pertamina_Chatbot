@@ -174,3 +174,44 @@ Fase 3 dan 4 bisa dikerjakan paralel setelah fase 1 selesai. Fase 3 bergantung p
 
 **Masih menunggu klien (tidak menghambat mulai, dicatat sebagai asumsi)**: field DT wajib, arti OC/LC (Lampiran A),
 Total HPS pembulatan vs tidak, format form evaluasi (B3).
+
+---
+
+## 8. Rilis production 1 Des 2026 (gelombang 1–3a)
+
+- Image `ghcr.io/flax3-ops/pertamina-backend:1d8cd7e…` (branch `deploy-azure`), frontend Vercel di-deploy ulang dari kode yang sama.
+- Isi: ekstraksi field DP3, perbaikan HPS kosong, pola job di background (`/api/jobs`, halaman Tender & RKS memakai job + progres + Coba lagi), workflow jadwal jam kerja.
+- **Koneksi Drive production dipindah ke `kb.pertashop@gmail.com`**: `GDRIVE_FOLDER_ID` = `1yuv-Mfcs2lC7LX1SUXuGEcQ3mrcmxvs7`
+  ("Knowledge Base Pertashop", berisi 4 subfolder bank data; 39 file disalin dari folder Nathanael, md5 cocok, folder lama tidak diubah).
+  Folder lama untuk rollback: `1hUq-OOpHKnvhqowwQcLgB3A6QrNKwK9E`.
+- Token akun KB memuat scope `drive` **dan** `drive.readonly`. Token hanya `drive` ditolak kode production (refresh `invalid_scope`), sehingga dibuat ulang.
+- Sync dari folder baru: 39 file terbaca, 0 dokumen baru, 6 PDF scan gagal; Supabase 33 dokumen aktif, tanpa duplikat.
+
+| Uji DP3 asli di production (jalur job) | Hasil |
+|---|---|
+| Submit 21 file | 2,3 dtk, langsung `job_id` |
+| Selesai | 47,5 dtk, progres terbaca |
+| Field form DT | 8 dari 9 terisi; golongan usaha "tidak ditemukan" |
+| Ringkasan DP3 | dibuat LLM (4.098 karakter) |
+
+**Tindak lanjut**
+- Konversi `.doc` berekstensi `.docx` lewat LibreOffice gagal di container ("LibreOffice tidak menghasilkan berkas DOCX"). Isi tetap terbaca dari versi PDF.
+- Jadwal jam kerja belum aktif sampai default branch fork diganti ke `deploy-azure`.
+- Fase 5 (upload KB + login admin) belum di-deploy.
+
+---
+
+## 9. Gelombang 3 selesai (1 Des 2026, belum dirilis)
+
+| Bagian | Branch / commit | Hasil |
+|---|---|---|
+| 3b Generate RKS (B1–B11) | `gel3-rks` `a0c37da` | Form 3 field, jenis pengadaan otomatis, susun 6 bab per job (Lampiran II subbab paralel), isi dasar tanpa LLM/KB (tidak ada bab heading saja), revisi parsial lewat chat dengan versi, tombol ke Tender. Uji LLM nyata ±5 menit |
+| 3c Tender & RK (C1–C9) | `gel3-tender` `de7179f` | Bagian info menggantikan slot RKS/BoQ, DP3 satu-satunya upload, form DT dari `field_status`, Rancangan Kontrak deterministik (Pokok Kontrak + Lampiran A–G, Lampiran B persis), unduh dua file |
+| #5 dokumen terenkripsi | `fix-doc-convert` `03476b5` | Penyebab: file klien DOCX terproteksi IRM/DRM (bukan .doc lama); kini dilewati dengan alasan yang benar |
+| 3d integrasi | `perbaikan-pertashop` `3de9016` | Konflik `services/api.js` diselesaikan; test integrasi nyata 3b→3c lolos (Lampiran B = lingkup RKS); 127 test lolos kecuali error lama; build frontend sukses |
+
+**Catatan untuk rilis / klien**
+- Teks standar Lampiran A, E, F, G di Rancangan Kontrak adalah draf generik ("draf sementara"), menunggu teks resmi / arti OC/LC dari klien.
+- Lingkup dari DP3 (bila tidak datang dari RKS) masih bisa memuat sisa kepala/kaki halaman PDF; sumbernya ditandai.
+- Preview PDF RKS hanya teruji di container (LibreOffice); UI punya tab "Isi per bab" sebagai cadangan.
+- Streamlit belum diadaptasi ke alur RKS baru; alur RKS lama tetap ada di backend.
