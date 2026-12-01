@@ -75,3 +75,18 @@ Pengujian regresi tanpa layanan model eksternal:
 ```powershell
 uv run python -m unittest discover -s tests -v
 ```
+
+## Penyusunan RKS per bab (Gelombang 3b)
+
+Kode: `classify.py` (jenis pengadaan), `structure.py` (struktur + isi dasar tanpa LLM), `chapters.py` (LLM per bab dengan
+cadangan isi dasar), `compose.py` (job penyusunan, `paket`, manifest), `revise.py` (revisi parsial), `render.py` (DOCX).
+Endpoint lama (`/generate`, `/generate/jobs`, `/{id}`, `document.docx`, `preview.pdf`) tidak berubah.
+
+| Endpoint | Fungsi |
+|---|---|
+| `POST /api/rks/compose/jobs` (multipart: `judul`, `kualifikasi_csms` Tinggi/Sedang/Rendah, `golongan_usaha` Kecil/Menengah/Besar, `use_kb` opsional, `files` banyak/opsional) | Mulai job susun RKS; 422 bila form tidak lengkap. Hasil job (`GET /api/jobs/{job_id}`) = manifest dengan `paket`, `content` (isi per bab), `bab_status` |
+| `POST /api/rks/{artifact_id}/revise/jobs` (`{"instruksi": "ganti pengawas pekerjaannya menjadi X"}`) | Revisi parsial; hasil = manifest versi baru (artifact_id baru, `versi`, `parent_artifact_id`, `riwayat`, `bagian_diubah`). 409 untuk artifact lama tanpa `content`, 404 bila tidak ada |
+| `POST /api/rks/classify` (`{"judul": "..."}`) | `{jenis, metode, alasan}` |
+
+Versi: tiap revisi membuat artifact baru; artifact lama tetap utuh dan dapat diunduh. Target revisi: nomor eksplisit
+(`II.3`), nama butir/subbab yang disebut lengkap, kata `kualifikasi`/`evaluasi`/`bobot`/`kbup`/`kbli`, atau pilihan LLM.

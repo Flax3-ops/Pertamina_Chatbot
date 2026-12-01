@@ -245,3 +245,19 @@ export const jobService = {
   generateRks: (payload, opts) => runJob(
     () => api.post('/rks/generate/jobs', payload).then(r => r.data), opts),
 }
+
+// ── RKS: penyusunan per bab dan revisi lewat chat (Gelombang 3b) ──────────────
+
+export const rksComposeService = {
+  /** B2-B6. formData: judul, kualifikasi_csms, golongan_usaha, use_kb, files (banyak). Hasil job = manifest (berisi `paket`). */
+  compose: (formData, opts) => runJob(
+    () => api.post('/rks/compose/jobs', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data), opts),
+
+  /** B9. Hasil job = manifest versi baru (artifact_id baru). */
+  revise: (artifactId, instruksi, opts) => runJob(
+    () => api.post(`/rks/${encodeURIComponent(artifactId)}/revise/jobs`, { instruksi }).then(r => r.data), opts),
+
+  get: (artifactId) => api.get(`/rks/${encodeURIComponent(artifactId)}`).then(r => r.data),
+}
