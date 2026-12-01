@@ -174,3 +174,27 @@ Fase 3 dan 4 bisa dikerjakan paralel setelah fase 1 selesai. Fase 3 bergantung p
 
 **Masih menunggu klien (tidak menghambat mulai, dicatat sebagai asumsi)**: field DT wajib, arti OC/LC (Lampiran A),
 Total HPS pembulatan vs tidak, format form evaluasi (B3).
+
+---
+
+## 8. Rilis production 1 Des 2026 (gelombang 1–3a)
+
+- Image `ghcr.io/flax3-ops/pertamina-backend:1d8cd7e…` (branch `deploy-azure`), frontend Vercel di-deploy ulang dari kode yang sama.
+- Isi: ekstraksi field DP3, perbaikan HPS kosong, pola job di background (`/api/jobs`, halaman Tender & RKS memakai job + progres + Coba lagi), workflow jadwal jam kerja.
+- **Koneksi Drive production dipindah ke `kb.pertashop@gmail.com`**: `GDRIVE_FOLDER_ID` = `1yuv-Mfcs2lC7LX1SUXuGEcQ3mrcmxvs7`
+  ("Knowledge Base Pertashop", berisi 4 subfolder bank data; 39 file disalin dari folder Nathanael, md5 cocok, folder lama tidak diubah).
+  Folder lama untuk rollback: `1hUq-OOpHKnvhqowwQcLgB3A6QrNKwK9E`.
+- Token akun KB memuat scope `drive` **dan** `drive.readonly`. Token hanya `drive` ditolak kode production (refresh `invalid_scope`), sehingga dibuat ulang.
+- Sync dari folder baru: 39 file terbaca, 0 dokumen baru, 6 PDF scan gagal; Supabase 33 dokumen aktif, tanpa duplikat.
+
+| Uji DP3 asli di production (jalur job) | Hasil |
+|---|---|
+| Submit 21 file | 2,3 dtk, langsung `job_id` |
+| Selesai | 47,5 dtk, progres terbaca |
+| Field form DT | 8 dari 9 terisi; golongan usaha "tidak ditemukan" |
+| Ringkasan DP3 | dibuat LLM (4.098 karakter) |
+
+**Tindak lanjut**
+- Konversi `.doc` berekstensi `.docx` lewat LibreOffice gagal di container ("LibreOffice tidak menghasilkan berkas DOCX"). Isi tetap terbaca dari versi PDF.
+- Jadwal jam kerja belum aktif sampai default branch fork diganti ke `deploy-azure`.
+- Fase 5 (upload KB + login admin) belum di-deploy.
