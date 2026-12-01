@@ -153,6 +153,15 @@ Jawab HANYA dengan JSON valid, tanpa teks pengantar atau markdown tambahan di lu
             kk["pengawas_pekerjaan"] = pengawas_pekerjaan
             kk["jenis_kontrak"] = jenis_kontrak
 
+            # Info paket yang sudah divalidasi pengguna menimpa tebakan LLM.
+            golongan = str(kwargs.get("golongan_usaha") or "").strip()
+            if golongan.capitalize() in ("Kecil", "Menengah", "Besar"):
+                kk["syarat_golongan_usaha"] = golongan.capitalize()
+            if resiko_csms in ("Tinggi", "Sedang", "Rendah"):
+                csms = kk.setdefault("syarat_kualifikasi_csms", {})
+                csms["tingkat_risiko"] = resiko_csms
+                csms["kualifikasi_minimal"] = resiko_csms
+
             # Ensure HPS figures are deterministic
             hps = kk.setdefault("hps_oe", {})
             hps["prime_cost"] = prime_cost
@@ -186,7 +195,9 @@ class ExportTenderToDocxTool:
             return "Error: Tidak ada draft Dokumen Tender yang aktif. Silakan generate draft terlebih dahulu."
 
         try:
-            output_path = render_tender_to_docx(draft, output_filename)
+            output_path = render_tender_to_docx(
+                draft, output_filename,
+                include_rancangan_kontrak=kwargs.get("include_rancangan_kontrak", True))
             return f"📄 File: {output_path}"
         except Exception as e:
             return f"Error saat export Dokumen Tender ke docx: {e}"

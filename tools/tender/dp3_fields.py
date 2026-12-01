@@ -470,6 +470,12 @@ def extract_fields_from_documents(docs: List[Dict[str, Any]]) -> Dict[str, Any]:
     if pc and tk and tk["value"] < pc["value"]:
         hps_issues.append("Total K&R dari DP3 lebih kecil dari Prime Cost; total diabaikan.")
         fields.pop("total_dengan_kr")
+    for doc in docs:
+        if doc.get("role") in {"nr", "rks", "oe", "boq", "risk"} and "mpa_hari" not in extra:
+            m = re.search(r"Masa\s+Pemeliharaan[^()]{0,80}\(MPA\)\s*:?\s*(\d{1,4})\s*Hari", _flat(doc.get("text", "")), re.I)
+            if m:
+                extra["mpa_hari"] = int(m.group(1))
+                extra["mpa_sumber"] = _src(doc, "teks dokumen, 'Masa Pemeliharaan (MPA)'", "label")
     fields["_extra"] = extra
     fields["_issues"] = hps_issues
     return fields
