@@ -198,3 +198,20 @@ Total HPS pembulatan vs tidak, format form evaluasi (B3).
 - Konversi `.doc` berekstensi `.docx` lewat LibreOffice gagal di container ("LibreOffice tidak menghasilkan berkas DOCX"). Isi tetap terbaca dari versi PDF.
 - Jadwal jam kerja belum aktif sampai default branch fork diganti ke `deploy-azure`.
 - Fase 5 (upload KB + login admin) belum di-deploy.
+
+---
+
+## 9. Gelombang 3 selesai (1 Des 2026, belum dirilis)
+
+| Bagian | Branch / commit | Hasil |
+|---|---|---|
+| 3b Generate RKS (B1–B11) | `gel3-rks` `a0c37da` | Form 3 field, jenis pengadaan otomatis, susun 6 bab per job (Lampiran II subbab paralel), isi dasar tanpa LLM/KB (tidak ada bab heading saja), revisi parsial lewat chat dengan versi, tombol ke Tender. Uji LLM nyata ±5 menit |
+| 3c Tender & RK (C1–C9) | `gel3-tender` `de7179f` | Bagian info menggantikan slot RKS/BoQ, DP3 satu-satunya upload, form DT dari `field_status`, Rancangan Kontrak deterministik (Pokok Kontrak + Lampiran A–G, Lampiran B persis), unduh dua file |
+| #5 dokumen terenkripsi | `fix-doc-convert` `03476b5` | Penyebab: file klien DOCX terproteksi IRM/DRM (bukan .doc lama); kini dilewati dengan alasan yang benar |
+| 3d integrasi | `perbaikan-pertashop` `3de9016` | Konflik `services/api.js` diselesaikan; test integrasi nyata 3b→3c lolos (Lampiran B = lingkup RKS); 127 test lolos kecuali error lama; build frontend sukses |
+
+**Catatan untuk rilis / klien**
+- Teks standar Lampiran A, E, F, G di Rancangan Kontrak adalah draf generik ("draf sementara"), menunggu teks resmi / arti OC/LC dari klien.
+- Lingkup dari DP3 (bila tidak datang dari RKS) masih bisa memuat sisa kepala/kaki halaman PDF; sumbernya ditandai.
+- Preview PDF RKS hanya teruji di container (LibreOffice); UI punya tab "Isi per bab" sebagai cadangan.
+- Streamlit belum diadaptasi ke alur RKS baru; alur RKS lama tetap ada di backend.
