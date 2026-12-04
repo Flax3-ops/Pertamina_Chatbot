@@ -144,6 +144,8 @@ def restore_folder(artifact_id: str, output_dir: Path) -> bool:
             if not (temp / "manifest.json").is_file():
                 raise ValueError("Arsip tanpa manifest.")
             target = output_dir / artifact_id
+            if (target / "manifest.json").is_file():
+                return True  # sudah dipulihkan oleh permintaan lain; jangan hapus folder yang sedang dibaca
             if target.exists():
                 shutil.rmtree(target, ignore_errors=True)
             temp.replace(target)
