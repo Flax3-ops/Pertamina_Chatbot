@@ -103,6 +103,7 @@ export default function RKSPage() {
   const [tab, setTab] = useState('bab')
   const [instruksi, setInstruksi] = useState('')
   const [lastAction, setLastAction] = useState('compose')
+  const [stale, setStale] = useState(false) // RKS hasil sudah tidak ada di server (revisi 404)
 
   // B5: tombol lanjut aktif hanya bila 3 field wajib lengkap.
   const formComplete = useMemo(
@@ -117,7 +118,8 @@ export default function RKSPage() {
       else return data
     } catch (err) {
       setError(getErrorMessage(err, 'Terjadi kesalahan saat memproses RKS.'))
-      setCanRetry(true)
+      if (err?.code === 'rks_missing') setStale(true)
+      else setCanRetry(true)
     } finally {
       setLoading(false); setJobInfo(null)
     }
@@ -127,14 +129,14 @@ export default function RKSPage() {
   const handleCompose = async (e) => {
     e?.preventDefault?.()
     if (!formComplete || loading) return
-    setResult(null)
+    setResult(null); setStale(false)
     const body = new FormData()
     body.append('judul', judul.trim())
     body.append('kualifikasi_csms', csms)
     body.append('golongan_usaha', golongan)
     files.forEach(f => body.append('files', f))
     const data = await run('compose', () => rksComposeService.compose(body, { onProgress: setJobInfo }))
-    if (data) { setResult(data); setTab('bab') }
+    if (data) { setResult(data); setStale(false); setTab('bab') }
   }
 
   const handleRevise = async (e) => {
@@ -243,6 +245,12 @@ export default function RKSPage() {
               Jenis pengadaan: <strong>{paket.jenis_pengadaan}</strong> (otomatis dari judul) · CSMS: {paket.kualifikasi_csms} · Golongan usaha: {paket.golongan_usaha}
             </p>
           )}
+          {stale && (
+            <p className="result-warning" style={{ textAlign: 'left' }}>
+              RKS versi ini tidak tersedia lagi di server, sehingga tidak dapat direvisi atau dilanjutkan ke dokumen tender.
+              Tampilan di bawah hanya salinan di browser ini; unduh DOCX yang sudah ada atau susun ulang.
+            </p>
+          )}
           {result.message && <p className="result-message">{result.message}</p>}
           {(result.issues || []).length > 0 && (
             <ul className="result-warning" style={{ textAlign: 'left' }}>
@@ -255,12 +263,12 @@ export default function RKSPage() {
                download={`RKS-${result.artifact_id.slice(0, 8)}.docx`} className="primary-btn">
               <Download size={15} /> Unduh DOCX
             </a>
-            <button type="button" className="primary-btn"
+            <button type="button" className="primary-btn" disabled={stale}
               onClick={() => navigate(`/generate-tender?rks=${encodeURIComponent(result.artifact_id)}`)}>
               Generate Dokumen Tender &amp; Rancangan Kontrak <ArrowRight size={15} />
             </button>
             <button type="button" className="secondary-btn" disabled={loading}
-              onClick={() => { setResult(null); setInstruksi(''); setError(null) }}>
+              onClick={() => { setResult(null); setInstruksi(''); setError(null); setStale(false) }}>
               Susun RKS Lain
             </button>
           </div>
@@ -292,7 +300,7 @@ export default function RKSPage() {
               ))}
             </ul>
           )}
-          {result.content ? (
+          {result.content && !stale ? (
             <form onSubmit={handleRevise} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
               <textarea className="field-input field-textarea" rows={2} style={{ flex: 1 }} value={instruksi}
                 onChange={e => setInstruksi(e.target.value)}
@@ -301,7 +309,7 @@ export default function RKSPage() {
                 {loading && lastAction === 'revise' ? <Loader2 size={15} className="spin" /> : <Send size={15} />} Kirim
               </button>
             </form>
-          ) : <p className="field-hint">Dokumen ini dibuat dengan alur lama dan tidak dapat direvisi per bab.</p>}
+          ) : <p className="field-hint">{stale ? 'Revisi tidak tersedia karena RKS ini sudah tidak ada di server.' : 'Dokumen ini dibuat dengan alur lama dan tidak dapat direvisi per bab.'}</p>}
           <span className="field-hint">Hanya bagian yang Anda sebut (butir, bab, atau subbab) yang diubah; hasilnya disimpan sebagai versi baru.</span>
         </div>
       )}

@@ -17,6 +17,7 @@ from api import jobs
 from . import chapters, llm
 from .compose import OUTPUT_DIR, _now, write_artifact
 from .service import get_document
+from . import archive
 from .structure import LOCKED_LABELS, Ctx, normalize_text
 
 _STOP = {"dan", "atau", "yang", "di", "ke", "untuk", "pada", "dari", "dalam", "bab", "subbab", "butir", "bagian"}
@@ -239,5 +240,6 @@ def revise_rks(artifact_id: str, instruksi: str, *, output_dir: Path = OUTPUT_DI
         "bab_status": old.get("bab_status", []), "bagian_diubah": changed_labels})
     manifest["message"] = f"Versi {versi} dibuat. Bagian yang berubah: {', '.join(changed_labels)}."
     (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    archive.save_folder(folder)  # simpan ulang: manifest berubah setelah write_artifact
     jobs.report_progress("Selesai", 100)
     return manifest

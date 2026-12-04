@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from api import jobs
 
-from . import chapters
+from . import archive, chapters
 from .classify import classify_jenis_pengadaan
 from .preview import finalize_and_preview
 from .render import render_rks
@@ -156,6 +156,7 @@ def write_artifact(content: dict, meta: dict, folder: Path, artifact_id: str, *,
     if preview.get("available"):
         manifest["pdf_sha256"] = hashlib.sha256(docx.with_suffix(".pdf").read_bytes()).hexdigest()
     (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    archive.save_folder(folder)
     return manifest
 
 
