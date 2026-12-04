@@ -168,6 +168,7 @@ export async function runJob(startFn, {
   maxWaitMs = 15 * 60 * 1000,
   pollTimeoutMs = 20000,
   maxPollFailures = 6,
+  jobLostMessage = 'Server sempat dimulai ulang sehingga proses terhenti. Silakan susun ulang.',
 } = {}) {
   const t0 = Date.now()
   const emit = (info) => { try { onProgress({ elapsedMs: Date.now() - t0, ...info }) } catch { /* abaikan error UI */ } }
@@ -209,7 +210,8 @@ export async function runJob(startFn, {
       failures = 0
     } catch (err) {
       if (err?.response?.status === 404) {
-        throw new Error(getErrorMessage(err, 'Job tidak ditemukan, silakan ulangi proses.'), { cause: err })
+        // Job disimpan di memori server: hilang bila server dimulai ulang di tengah proses.
+        throw Object.assign(new Error(jobLostMessage, { cause: err }), { code: 'job_lost' })
       }
       failures += 1
       if (failures > maxPollFailures) {
@@ -248,6 +250,9 @@ export const jobService = {
 
 // ── RKS: penyusunan per bab dan revisi lewat chat (Gelombang 3b) ──────────────
 
+const RKS_MISSING_MESSAGE =
+  'RKS versi ini tidak tersedia lagi di server. Unduh DOCX yang sudah ada atau susun ulang.'
+
 export const rksComposeService = {
   /** B2-B6. formData: judul, kualifikasi_csms, golongan_usaha, use_kb, files (banyak). Hasil job = manifest (berisi `paket`). */
   compose: (formData, opts) => runJob(
@@ -257,7 +262,15 @@ export const rksComposeService = {
 
   /** B9. Hasil job = manifest versi baru (artifact_id baru). */
   revise: (artifactId, instruksi, opts) => runJob(
-    () => api.post(`/rks/${encodeURIComponent(artifactId)}/revise/jobs`, { instruksi }).then(r => r.data), opts),
+    () => api.post(`/rks/${encodeURIComponent(artifactId)}/revise/jobs`, { instruksi })
+      .then(r => r.data)
+      .catch(err => {
+        if (err?.response?.status === 404) {
+          throw Object.assign(new Error(RKS_MISSING_MESSAGE, { cause: err }), { code: 'rks_missing' })
+        }
+        throw err
+      }),
+    { jobLostMessage: 'Server sempat dimulai ulang sehingga proses revisi terhenti. Silakan kirim ulang instruksi revisi.', ...opts }),
 
   get: (artifactId) => api.get(`/rks/${encodeURIComponent(artifactId)}`).then(r => r.data),
 }
