@@ -20,6 +20,7 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | Siang | ✅ Deploy gelombang 3 (backend + frontend) dan uji production 3A/3B | Claude | Lulus (bagian 6) |
 | Siang | ✅ Konfirmasi OAuth consent screen *In production* | Rekan pemilik project | — |
 | Siang | ✅ Login ulang `kb.pertashop` (token pasca-publikasi), secret Azure diperbarui, revisi baru | Kamu + Claude | Drive production terhubung |
+| Sore | ✅ #5 workflow jam kerja tiap jam + perbaikan T1–T3 (sub agent paralel, dilanjutkan setelah sesi terputus); `prof.out` yang ikut ter-commit dihapus; digabung ke `perbaikan-pertashop` dan `deploy-azure` `aac6df8`; 139 test lolos kecuali error lama | Claude | Menunggu push |
 
 ## 2. Antrian hari ini
 
@@ -34,7 +35,7 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 ### 🟡 Penting
 | # | Pekerjaan | Oleh | Status |
 |---|---|---|---|
-| 5 | Workflow jam kerja tiap jam + koreksi diri (tahan jadwal GitHub molor) | Claude (commit lokal, push oleh Kamu) | ⬜ menunggu persetujuan |
+| 5 | Workflow jam kerja tiap jam + koreksi diri (tahan jadwal GitHub molor) | Claude (sub agent) | ✅ kode siap di `deploy-azure` `aac6df8` (cron `17 * * * *`, update hanya bila berbeda, `azure/login@v3`); aktif setelah push |
 | 6 | Verifikasi run jadwal 18.00 WIB (OIDC berhasil, replica kembali 0) | Claude (pemantau; sesi harus terbuka) | ⬜ |
 | 7 | Ganti password `kb.pertashop@gmail.com` (keamanan, opsional) | Kamu | ⬜ |
 
@@ -87,11 +88,19 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 ### Temuan
 | # | Temuan | Dampak | Usul |
 |---|---|---|---|
-| T1 | Instruksi revisi tidak bermakna ("bagus ya") tetap menulis ulang 3 bagian; "asdf qwerty" ditolak dengan pesan salah (tentang butir Judul terkunci) | Sedang: versi baru tanpa dasar, pesan membingungkan | Tolak instruksi yang tidak bisa dipetakan sebelum memanggil LLM |
-| T2 | Rancangan Kontrak dari DP3 butuh ±4 menit walau tanpa LLM (lingkup 82 ribu karakter + 657 item BoQ; backend dipakai paralel) | Rendah–sedang | Profiling render DOCX |
-| T3 | Nama file RK terpotong 50 karakter ("…Kapasitas 5.docx") | Kosmetik | Potong di batas kata / hilangkan titik |
+| T1 ✅ | Instruksi revisi tidak bermakna ("bagus ya") tetap menulis ulang 3 bagian; "asdf qwerty" ditolak dengan pesan salah (tentang butir Judul terkunci) | Sedang: versi baru tanpa dasar, pesan membingungkan | Tolak instruksi yang tidak bisa dipetakan sebelum memanggil LLM |
+| T2 ✅ | Rancangan Kontrak dari DP3 butuh ±4 menit walau tanpa LLM (lingkup 82 ribu karakter + 657 item BoQ; backend dipakai paralel) | Rendah–sedang | Profiling render DOCX |
+| T3 ✅ | Nama file RK terpotong 50 karakter ("…Kapasitas 5.docx") | Kosmetik | Potong di batas kata / hilangkan titik |
 | T4 | Pratinjau RK dari DP3 terpotong di 3.000 blok | Rendah (ada penanda) | Pertimbangkan pratinjau per lampiran |
 
 ### Data uji yang ditambahkan di production (untuk dibersihkan nanti)
 - RKS: `df86062f659d4949982539dbc0a26b9b` (v1), `371e2944716e46adbd1c7239f22b2c0a` (v2), `008d814c11bb4cb9ad71053ab5f1ff5e` (v3), `70e0814e16d040f7a734f0c41ffc07c6` (cabang "bagus ya") — di folder `output/` container (hilang saat restart).
 - Arsip kontrak Supabase: `3fd34a907f5c404ba01ddcfd052a2694` (uji 3A), `27f401cd4e1e45fa828fbf4265eb2114` (uji 3B, judul proyek klien).
+
+## 7. Perbaikan sore (siap rilis di `deploy-azure` `aac6df8`)
+| Item | Penyebab | Perbaikan | Bukti |
+|---|---|---|---|
+| #5 Jadwal jam kerja | GitHub schedule molor/terlewat | Workflow tiap jam (menit 17), status dihitung dari jam WIB, update hanya bila berbeda, `concurrency`, `azure/login@v3` (Node 24) | Test kasus batas WIB lolos; YAML valid |
+| T1 Revisi tak bermakna | Pemilih LLM dipaksa memilih target | Saringan obrolan/teks acak sebelum LLM; LLM boleh menjawab "tidak ada"; pesan terkunci hanya untuk butir terkunci | Test "bagus ya", "terima kasih", "asdf qwerty", "ok" ditolak tanpa artifact baru |
+| T2 RK lambat | `table.cell()` python-docx kuadratik terhadap jumlah baris BoQ | Akses sel langsung lewat XML, isi identik | 650 item BoQ: 222 dtk → 1,4 dtk (lokal, data sintetis) |
+| T3 Nama file terpotong | Potong 50 karakter sembarang, titik/koma jadi `_` | `tools/tender/filenames.py`: potong di batas kata ≤ 80, "5.000" → "5000" | Test nama panjang/tanda baca/kosong, path traversal tetap ditolak |
