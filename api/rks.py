@@ -76,7 +76,7 @@ class ClassifyRequest(BaseModel):
 
 
 class ReviseRequest(BaseModel):
-    instruksi: str = Field(min_length=4, max_length=1000)
+    instruksi: str = Field(min_length=1, max_length=1000)
 
 
 @router.post("/classify")
