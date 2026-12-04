@@ -197,6 +197,30 @@ class ContractRenderTest(unittest.TestCase):
         self.assertIn(ph.NILAI_KONTRAK, text)
 
 
+class ContractPerformanceTest(unittest.TestCase):
+    def test_render_besar_cepat_dan_isi_tetap(self):
+        lines = []
+        for n in range(1, 700):
+            if n % 15 == 1:
+                lines.append(f"II.{n // 15 + 1} Subbab sintetis {n}")
+            lines.append(f"Penyedia wajib melaksanakan pekerjaan sintetis nomor {n} sesuai standar. " * 2)
+        lingkup = "\n".join(lines)
+        self.assertGreater(len(lingkup), 70000)
+        items = [{"no": i, "uraian": f"Item sintetis {i}", "volume": i, "satuan": "m2"} for i in range(1, 651)]
+        started = time.perf_counter()
+        data = render_rancangan_kontrak_docx({"nama_pengadaan": "Sintetis", "lingkup_teks": lingkup,
+                                              "lingkup_sumber": "paket RKS", "boq_items": items})
+        self.assertLess(time.perf_counter() - started, 30)  # sebelumnya kuadratik (ratusan detik)
+        self.assertEqual(lingkup, lampiran_b_text(data))
+        boq = max(docx.Document(io.BytesIO(data)).tables, key=lambda t: len(t.rows))
+        self.assertEqual(651, len(boq.rows))
+        self.assertEqual(["1", "Item sintetis 1", "1", "m2", "[belum diisi]", "[belum diisi]"],
+                         [c.text for c in boq.rows[1].cells])
+        self.assertEqual("Uraian Pekerjaan", boq.rows[0].cells[1].text)
+        self.assertTrue(boq.rows[0].cells[1].paragraphs[0].runs[0].bold)
+        self.assertFalse(boq.rows[1].cells[1].paragraphs[0].runs[0].bold)
+
+
 class _TenderApiBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
