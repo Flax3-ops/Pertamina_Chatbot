@@ -17,6 +17,9 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | Pagi | Analisis jadwal GitHub | Claude | Jadwal molor 45 menit–11 jam, satu run (Kamis 08.00) terlewat. Usul: workflow tiap jam yang mengoreksi diri |
 | ±10.55 | ✅ Push rilis gelombang 3 (`deploy-azure` `e4328f0`, `perbaikan-pertashop` `bd7c831`) | Kamu | Sampai di fork |
 | 10.59 | ✅ Build image `e4328f0` di GitHub Actions | otomatis | Sukses |
+| Siang | ✅ Deploy gelombang 3 (backend + frontend) dan uji production 3A/3B | Claude | Lulus (bagian 6) |
+| Siang | ✅ Konfirmasi OAuth consent screen *In production* | Rekan pemilik project | — |
+| Siang | ✅ Login ulang `kb.pertashop` (token pasca-publikasi), secret Azure diperbarui, revisi baru | Kamu + Claude | Drive production terhubung |
 
 ## 2. Antrian hari ini
 
@@ -26,7 +29,7 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | 1 | Push rilis gelombang 3 | Kamu | ✅ |
 | 2 | Deploy backend `e4328f0` ke Azure + deploy ulang frontend ke Vercel | Claude | ✅ live, Drive tetap `kb.pertashop` |
 | 3 | Uji alur penuh di production (3A sub agent: RKS → Tender; 3B sesi utama: Tender + DP3 asli) | Claude | ✅ lulus, lihat bagian 6 |
-| 4 | Cek status OAuth consent screen Google Cloud project `pertamina-chatbot-514520` (bila *Testing*, token `kb.pertashop` kedaluwarsa ±8 Des) | Rekan pemilik project | ⏳ pesan sudah disiapkan, belum ada kabar |
+| 4 | Status OAuth consent screen Google Cloud project `pertamina-chatbot-514520` | Rekan pemilik project + Claude | ✅ sudah *In production* (dikonfirmasi rekan); token `kb.pertashop` dibuat ulang setelah publikasi dan dipasang di Azure — tidak lagi kedaluwarsa 7 hari |
 
 ### 🟡 Penting
 | # | Pekerjaan | Oleh | Status |
