@@ -26,6 +26,7 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | 15.57 | ✅ Uji workflow "Backend jam kerja" (dijalankan manual, mode `auto`, run #5) | Kamu + Claude | **Lulus pertama kali**: login OIDC berhasil, status dihitung 1 (Jumat 15.57 WIB), minReplicas diubah 0 → 1, image tetap `aac6df8` |
 | Sore | ✅ T4 pratinjau per halaman + lompat per bagian; digabung ke `perbaikan-pertashop` `fede1b9` dan `deploy-azure` `4e3e5dd`; 143 test lolos kecuali error lama; build + lint frontend bersih | Claude | ✅ |
 | ±16.15 | ✅ Push, build `4e3e5dd`, deploy backend (Azure, revisi Healthy) + frontend (Vercel); uji T4 di production | Kamu + Claude | Lulus (bagian 8) |
+| Sore | ✅ #11 beres-beres (bagian 9) | Claude | Menunggu push |
 
 ## 2. Antrian hari ini
 
@@ -50,7 +51,7 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | 8 | Minta ke klien: teks resmi Lampiran A, E, F, G; arti OC/LC; HPS pembulatan atau tidak; field DT wajib; versi tanpa proteksi dokumen Word ber-DRM | Kamu → klien | Saat ini diisi draf/asumsi |
 | 9 | Fase 5 ke production (upload KB dari aplikasi, tampilan 4 folder) — syarat: login admin | Claude | Kode di `fase-5-kb` |
 | 10 | Fase 4 Amandemen (upload kontrak, amandemen sebelumnya, PAKN) | Claude / sub agent | Menunggu penjelasan PAKN dan MPL/MPA |
-| 11 | Beres-beres: token HF lama, data `[UJI OTOMATIS]` di arsip kontrak, `node_modules` di git, worktree sisa, test lama `test_rks_chat` | Campuran | Tidak mendesak |
+| 11 | Beres-beres: token HF lama, data `[UJI OTOMATIS]` di arsip kontrak, `node_modules` di git, worktree sisa, test lama `test_rks_chat` | Campuran | ✅ kecuali token HF (Kamu: cabut di huggingface.co) — lihat bagian 9 |
 
 ## 3. Isi rilis gelombang 3 (`e4328f0`)
 - **3b Generate RKS:** form 3 field, jenis pengadaan otomatis, susun 6 bab per job, isi dasar tanpa LLM/KB, revisi parsial lewat chat (versi), tombol ke Tender.
@@ -119,3 +120,14 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | Bukti | `tests/test_docx_preview.py`: 8 bagian RK terdeteksi, Lampiran C bisa dibuka beserta tabel BoQ 657 item, gabungan semua halaman = seluruh dokumen; di DT lokal terdeteksi BAB I, BAB II, Lampiran 1A–8, Lampiran Kontrak I–II |
 | Uji production | RK sintetis 3.940 blok + 657 item BoQ: dibuat dalam **4 dtk** (T2 terkonfirmasi; sebelumnya ±229 dtk); halaman 1 = 0,6 dtk; 8 bagian terdeteksi; lompat ke Lampiran C = 0,7 dtk dan tabel BoQ 658 baris tampil; bundle Vercel memuat tombol baru; CORS OK |
 | Belum | Cek visual di browser oleh Kamu |
+
+## 9. Beres-beres (#11)
+| Item | Hasil |
+|---|---|
+| Arsip kontrak uji di Supabase | ✅ 4 entri dihapus (`08425a16…` "[UJI OTOMATIS] Pengadaan Jasa Overhaul Tangki" 25 Nov, `27f401cd…`, `3fd34a90…`, `0c290085…`); DOCX-nya dicadangkan sementara di scratchpad. Tersisa 1 entri `9aa02993…` "Pembangunan Tangki Timbun Kapasitas 10.000 KL di IT Banjarmasin" (25 Nov) — tidak tercatat sebagai data uji, **dibiarkan** |
+| Artifact RKS uji di container | ✅ sudah hilang sendiri (restart saat deploy); keempat ID 404 |
+| Worktree sisa | ✅ 7 worktree + branch lokal yang sudah tergabung dihapus (`fix-doc-convert`, `fix-jadwal`, `fix-temuan`, `gel2-dp3`, `gel3-jobs`, `gel3-rks`, `gel3-tender`). Disimpan: `fase-5-kb` (menunggu rilis), `integrasi-be` (ada perubahan belum di-commit dan commit belum tergabung) |
+| `node_modules` di git | ✅ 3.733 file dikeluarkan dari git (file di disk tetap), aturan abaikan `node_modules/` dan `node_modules.bak*/` di root |
+| Test lama `test_rks_chat` | ✅ penyebab: viewer Streamlit tersembunyi secara default sejak `dfea41f`; test kini membuka viewer dulu. **Seluruh 143 test lolos** |
+| Token HF lama | ⬜ Kamu: cabut token di huggingface.co → Settings → Access Tokens (pernah ditempel di chat; tidak dipakai production). Setelah itu baris `HF_TOKEN` di `.env` boleh dihapus |
+| Catatan | `Frontend/frontend/node_modules.bak_local/` (±160 MB, dibuat 19 Nov, tidak di-track) — boleh dihapus manual bila tidak dipakai |
