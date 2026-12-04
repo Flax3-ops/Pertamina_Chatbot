@@ -149,6 +149,9 @@ export default function KnowledgeBasePage() {
     ? `https://drive.google.com/drive/folders/${status.folder_id}`
     : null
 
+  const driveAkun = status?.email || 'akun Google yang terhubung'
+  const driveHint = `Folder milik ${driveAkun}. Siapa pun yang punya link dapat melihat isinya (hanya baca). Untuk menambah atau mengubah dokumen di Drive, login sebagai ${driveAkun}.`
+
   return (
     <div className="form-page">
       {/* Header */}
@@ -364,12 +367,17 @@ export default function KnowledgeBasePage() {
                     color: 'var(--text-secondary)',
                     fontSize: 13,
                   }}
-                  title="Buka folder di Google Drive"
+                  title={driveHint}
                 >
                   <ExternalLink size={14} style={{ marginRight: 6 }} /> Buka Drive
                 </a>
               )}
             </div>
+            {gdriveFolderUrl && (
+              <p style={{ flexBasis: '100%', margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
+                {driveHint}
+              </p>
+            )}
           </form>
 
           {/* Sync Trigger and Stats Bar */}
