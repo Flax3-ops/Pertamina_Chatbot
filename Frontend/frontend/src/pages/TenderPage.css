@@ -92,6 +92,38 @@
   text-align: left;
 }
 
+.preview-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.preview-section-btn {
+  padding: 3px 9px;
+  font-size: 11px;
+  border: 1px solid rgba(128, 128, 128, 0.45);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.preview-section-btn:hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+.preview-section-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.preview-more-btn {
+  margin-left: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
 .tender-preview p {
   margin: 0 0 4px;
   white-space: pre-wrap;

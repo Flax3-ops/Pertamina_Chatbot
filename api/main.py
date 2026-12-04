@@ -603,14 +603,17 @@ def download_contract_docx(filename: str):
 
 
 @app.get("/api/tender/preview/{filename}")
-def preview_tender_docx(filename: str, max_blocks: int = 3000):
-    """Pratinjau ringkas DOCX (Dokumen Tender atau Rancangan Kontrak) sebagai blok paragraf/tabel."""
+def preview_tender_docx(filename: str, max_blocks: int = 3000, offset: int = 0):
+    """Pratinjau ringkas DOCX (Dokumen Tender atau Rancangan Kontrak) sebagai blok paragraf/tabel.
+
+    Dokumen panjang dibaca per halaman: `offset` = indeks blok awal, `next_offset` di respons untuk halaman
+    berikutnya, `sections` = daftar bagian (judul + indeks blok) untuk lompat langsung."""
     safe_filename = os.path.basename(filename)
     file_path = OUTPUT_DIR / safe_filename
     if not safe_filename.lower().endswith(".docx") or not file_path.is_file():
         raise HTTPException(status_code=404, detail=f"File {safe_filename} tidak ditemukan.")
     try:
-        preview = docx_blocks(file_path, max_blocks=max(1, min(max_blocks, 10000)))
+        preview = docx_blocks(file_path, max_blocks=max(1, min(max_blocks, 10000)), offset=max(0, offset))
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Pratinjau gagal dibuat: {exc}") from exc
     return {"filename": safe_filename, **preview}

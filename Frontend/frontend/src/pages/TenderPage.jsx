@@ -678,38 +678,91 @@ function ResultFile({ title, file, downloadUrl }) {
   )
 }
 
-/** Pratinjau teks ringkas: blok paragraf/tabel dirender sebagai teks biasa (tanpa HTML dari server). */
-function DocxPreview({ filename }) {
-  const [state, setState] = useState({ loading: true, data: null, error: null })
-  useEffect(() => {
-    let cancelled = false
-    tenderPackageService.preview(filename)
-      .then(data => { if (!cancelled) setState({ loading: false, data, error: null }) })
-      .catch(e => { if (!cancelled) setState({ loading: false, data: null, error: getErrorMessage(e, 'Pratinjau gagal dimuat.') }) })
-    return () => { cancelled = true }
-  }, [filename])
+const PREVIEW_PAGE = 1500
 
-  if (state.loading) return <p className="field-hint"><Loader2 size={13} className="spin" /> Memuat pratinjau…</p>
-  if (state.error) return <div className="result-warning"><AlertCircle size={14} /> {state.error}</div>
+/**
+ * Pratinjau teks ringkas: blok paragraf/tabel dirender sebagai teks biasa (tanpa HTML dari server).
+ * Dokumen panjang dimuat per halaman blok; daftar bagian (Pokok Kontrak, Lampiran, BAB) untuk lompat langsung.
+ */
+function DocxPreview({ filename }) {
+  const [state, setState] = useState({ loading: true, data: null, blocks: [], error: null, more: false })
+  const boxRef = useRef(null)
+  const reqRef = useRef(0)
+
+  // setState hanya dari callback promise; `req` mengabaikan respons usang (klik cepat, ganti berkas, unmount).
+  const fetchPage = (offset, append) => {
+    const req = ++reqRef.current
+    tenderPackageService.preview(filename, { offset, maxBlocks: PREVIEW_PAGE })
+      .then(data => req === reqRef.current && setState(s => ({
+        loading: false, more: false, error: null, data,
+        blocks: append ? [...s.blocks, ...data.blocks] : data.blocks,
+        start: append ? s.start : data.offset,
+      })))
+      .catch(e => req === reqRef.current && setState(s => ({ ...s, loading: false, more: false, error: getErrorMessage(e, 'Pratinjau gagal dimuat.') })))
+  }
+
+  const load = (offset, append) => {
+    setState(s => ({ ...s, loading: !append, more: append, error: null }))
+    fetchPage(offset, append)
+  }
+
+  useEffect(() => {
+    fetchPage(0, false)
+    return () => { reqRef.current += 1 }
+  }, [filename]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const jump = (index) => {
+    if (boxRef.current) boxRef.current.scrollTop = 0
+    load(index, false)
+  }
+
+  if (state.loading && !state.data) return <p className="field-hint"><Loader2 size={13} className="spin" /> Memuat pratinjau…</p>
+  if (state.error && !state.data) return <div className="result-warning"><AlertCircle size={14} /> {state.error}</div>
+  const { data, blocks, start = 0 } = state
+  const sections = data.sections || []
+  const shownEnd = start + blocks.length
   return (
-    <div className="tender-preview">
-      {state.data.blocks.map((b, i) => b.type === 'table' ? (
-        <table key={i}>
-          <tbody>
-            {b.rows.map((row, r) => (
-              <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p key={i} style={{ fontWeight: b.bold ? 700 : 400, textAlign: b.center ? 'center' : 'left', minHeight: '1em' }}>
-          {b.text}
-        </p>
-      ))}
-      {state.data.truncated && (
-        <p className="field-hint">Pratinjau dipotong ({state.data.blocks.length} dari {state.data.total_blocks} blok); unduh DOCX untuk isi lengkap.</p>
+    <>
+      {sections.length > 1 && (
+        <div className="preview-sections" aria-label="Lompat ke bagian">
+          <button type="button" className="preview-section-btn" onClick={() => jump(0)} disabled={state.loading}>Awal</button>
+          {sections.map(sec => (
+            <button key={`${sec.index}-${sec.title}`} type="button" className="preview-section-btn"
+              title={sec.title} onClick={() => jump(sec.index)} disabled={state.loading}>
+              {sec.title.length > 28 ? `${sec.title.slice(0, 27)}…` : sec.title}
+            </button>
+          ))}
+        </div>
       )}
-    </div>
+      <div className="tender-preview" ref={boxRef}>
+        {state.loading && <p className="field-hint"><Loader2 size={13} className="spin" /> Memuat…</p>}
+        {blocks.map((b, i) => b.type === 'table' ? (
+          <table key={start + i}>
+            <tbody>
+              {b.rows.map((row, r) => (
+                <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p key={start + i} style={{ fontWeight: b.bold ? 700 : 400, textAlign: b.center ? 'center' : 'left', minHeight: '1em' }}>
+            {b.text}
+          </p>
+        ))}
+        {data.truncated && (
+          <p className="field-hint">
+            Menampilkan blok {start + 1}–{shownEnd} dari {data.total_blocks}.
+            {data.next_offset != null && (
+              <> <button type="button" className="secondary-btn preview-more-btn" disabled={state.more}
+                onClick={() => load(data.next_offset, true)}>
+                {state.more ? <><Loader2 size={13} className="spin" /> Memuat…</> : 'Muat berikutnya'}
+              </button></>
+            )}
+          </p>
+        )}
+        {state.error && <div className="result-warning"><AlertCircle size={14} /> {state.error}</div>}
+      </div>
+    </>
   )
 }
 
