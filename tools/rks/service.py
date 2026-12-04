@@ -18,6 +18,7 @@ from .validation import validate_docx
 from .retrieval import search_evidence
 from .template import render_general_template
 from .csms import assess_csms
+from . import archive
 
 OUTPUT_DIR = ROOT / "output" / "rks"
 PIPELINE_VERSION = "rks-editable-layout-v18-docx"
@@ -49,6 +50,7 @@ def _general_template(query: str, output_dir: Path, render_preview: bool) -> dic
         if preview.get("available"):
             manifest["pdf_sha256"] = hashlib.sha256(docx.with_suffix(".pdf").read_bytes()).hexdigest()
         (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        archive.save_folder(folder)
         return manifest
     except Exception:
         logging.getLogger(__name__).exception("General RKS template creation failed")
@@ -163,6 +165,7 @@ def create_document(query: str, source_id: str = "", *, data_dir: Path = DATA_DI
         if preview.get("available"):
             manifest["pdf_sha256"] = hashlib.sha256(docx.with_suffix(".pdf").read_bytes()).hexdigest()
         (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        archive.save_folder(folder)
         return manifest
     except Exception as exc:
         logging.getLogger(__name__).exception("RKS generation failed for %s", source["filename"])
@@ -176,14 +179,16 @@ def create_document(query: str, source_id: str = "", *, data_dir: Path = DATA_DI
 def get_document(artifact_id: str, output_dir: Path = OUTPUT_DIR) -> dict:
     if not re.fullmatch(r"[0-9a-f]{32}", artifact_id):
         raise FileNotFoundError("Identitas dokumen tidak valid.")
-    return json.loads((output_dir / artifact_id / "manifest.json").read_text(encoding="utf-8"))
+    manifest_path = output_dir / artifact_id / "manifest.json"
+    if not manifest_path.is_file():
+        # Disk container hanya cache: pulihkan dari arsip database bila folder lokal hilang.
+        archive.restore_folder(artifact_id, output_dir)
+    return json.loads(manifest_path.read_text(encoding="utf-8"))
 
 
 def list_documents(output_dir: Path = OUTPUT_DIR, limit: int = 100) -> list[dict]:
     """List generated RKS artifacts without opening document bytes or indexing them as KB."""
-    if not output_dir.is_dir():
-        return []
-    manifests = sorted(output_dir.glob("*/manifest.json"),
+    manifests = [] if not output_dir.is_dir() else sorted(output_dir.glob("*/manifest.json"),
                        key=lambda path: path.stat().st_mtime, reverse=True)
     documents = []
     for path in manifests:
@@ -212,6 +217,15 @@ def list_documents(output_dir: Path = OUTPUT_DIR, limit: int = 100) -> list[dict
                 break
         except (OSError, ValueError, TypeError, AttributeError):
             logging.getLogger(__name__).warning("Skipping unreadable RKS manifest: %s", path)
+    limit = max(1, min(limit, 500))
+    if len(documents) < limit:
+        # Lengkapi dengan artifact yang hanya ada di arsip database (metadata saja).
+        known = {d["artifact_id"] for d in documents}
+        for entry in archive.list_archived(output_dir, limit):
+            if entry["artifact_id"] not in known and len(documents) < limit:
+                documents.append({**entry, "created_at": entry.get("created_at") or "",
+                                  "title": entry.get("title") or "Template umum RKS",
+                                  "mode": entry.get("mode") or ("sumber knowledge base" if entry.get("source") else "template umum")})
     return documents
 
 

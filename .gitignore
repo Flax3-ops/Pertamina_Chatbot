@@ -226,6 +226,9 @@ __marimo__/
 # Frontend dependencies and generated build output
 frontend/node_modules/
 frontend/dist/
+# node_modules di folder mana pun (mis. Frontend/frontend/) dan cadangan lokalnya
+node_modules/
+node_modules.bak*/
 
 # Generated RKS artifacts and office renderer profiles
 output/rks/

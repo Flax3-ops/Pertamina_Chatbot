@@ -136,7 +136,9 @@ export default function TenderPage() {
       })
       .catch(e => {
         if (cancelled) return
-        setRksNotice(getErrorMessage(e, 'RKS tidak ditemukan.') + ' Isi judul pengadaan secara manual.')
+        setRksNotice(e?.response?.status === 404
+          ? 'RKS ini tidak tersedia lagi di server (mungkin server dimulai ulang). Isi judul pengadaan secara manual atau susun ulang RKS.'
+          : getErrorMessage(e, 'RKS tidak ditemukan.') + ' Isi judul pengadaan secara manual.')
       })
       .finally(() => { if (!cancelled) setRksLoading(false) })
     return () => { cancelled = true }

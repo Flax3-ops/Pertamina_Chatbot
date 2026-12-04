@@ -103,7 +103,10 @@ render_result(st.session_state.result)
              patch("tools.rks.streamlit_view.list_sources", return_value=[self.source]), \
              patch("tools.rks.streamlit_view.latest_document", return_value=self.result), \
              patch("tools.rks.streamlit_view.artifact_file", side_effect=lambda artifact, kind: self.pdf if kind == "pdf" else self.docx):
-            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "streamlit_app.py")).run(timeout=40)
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "streamlit_app.py"))
+            # Sejak dfea41f panel Document Viewer tersembunyi secara default; buka seperti tombol "Split Viewer".
+            app.session_state["show_split_viewer"] = True
+            app.run(timeout=40)
             self.assertEqual([], list(app.exception))
             self.assertFalse(any("<style>" in str(x.value) or "Recent Conversations</p>" in str(x.value)
                                  for x in app.markdown))
