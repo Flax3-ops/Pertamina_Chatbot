@@ -24,7 +24,8 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | ±15.15 | ✅ Push `deploy-azure` `aac6df8` dan `perbaikan-pertashop` `8df7acc` | Kamu | Sampai di fork |
 | ±15.20 | ✅ Build image `aac6df8` dan deploy backend ke Azure (frontend tidak berubah, tidak di-deploy ulang) | otomatis + Claude | Health OK, Drive `kb.pertashop` terhubung |
 | 15.57 | ✅ Uji workflow "Backend jam kerja" (dijalankan manual, mode `auto`, run #5) | Kamu + Claude | **Lulus pertama kali**: login OIDC berhasil, status dihitung 1 (Jumat 15.57 WIB), minReplicas diubah 0 → 1, image tetap `aac6df8` |
-| Sore | ✅ T4 pratinjau per halaman + lompat per bagian; digabung ke `perbaikan-pertashop` `fede1b9` dan `deploy-azure` `4e3e5dd`; 143 test lolos kecuali error lama; build + lint frontend bersih | Claude | Menunggu push (perlu deploy backend **dan** frontend) |
+| Sore | ✅ T4 pratinjau per halaman + lompat per bagian; digabung ke `perbaikan-pertashop` `fede1b9` dan `deploy-azure` `4e3e5dd`; 143 test lolos kecuali error lama; build + lint frontend bersih | Claude | ✅ |
+| ±16.15 | ✅ Push, build `4e3e5dd`, deploy backend (Azure, revisi Healthy) + frontend (Vercel); uji T4 di production | Kamu + Claude | Lulus (bagian 8) |
 
 ## 2. Antrian hari ini
 
@@ -99,7 +100,7 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 
 ### Data uji yang ditambahkan di production (untuk dibersihkan nanti)
 - RKS: `df86062f659d4949982539dbc0a26b9b` (v1), `371e2944716e46adbd1c7239f22b2c0a` (v2), `008d814c11bb4cb9ad71053ab5f1ff5e` (v3), `70e0814e16d040f7a734f0c41ffc07c6` (cabang "bagus ya") — di folder `output/` container (hilang saat restart).
-- Arsip kontrak Supabase: `3fd34a907f5c404ba01ddcfd052a2694` (uji 3A), `27f401cd4e1e45fa828fbf4265eb2114` (uji 3B, judul proyek klien).
+- Arsip kontrak Supabase: `3fd34a907f5c404ba01ddcfd052a2694` (uji 3A), `27f401cd4e1e45fa828fbf4265eb2114` (uji 3B, judul proyek klien), `0c29008577164c48b18bb93aec55df1f` (uji T4, "[UJI OTOMATIS] Pratinjau T4").
 
 ## 7. Perbaikan sore (live di production, image `aac6df8`)
 | Item | Penyebab | Perbaikan | Bukti |
@@ -109,11 +110,12 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | T2 RK lambat | `table.cell()` python-docx kuadratik terhadap jumlah baris BoQ | Akses sel langsung lewat XML, isi identik | 650 item BoQ: 222 dtk → 1,4 dtk (lokal, data sintetis) |
 | T3 Nama file terpotong | Potong 50 karakter sembarang, titik/koma jadi `_` | `tools/tender/filenames.py`: potong di batas kata ≤ 80, "5.000" → "5000" | Test nama panjang/tanda baca/kosong, path traversal tetap ditolak |
 
-## 8. T4 — pratinjau dokumen panjang (siap rilis di `deploy-azure` `4e3e5dd`)
+## 8. T4 — pratinjau dokumen panjang (live, image `4e3e5dd`)
 | Item | Isi |
 |---|---|
 | Penyebab | Pratinjau berhenti di blok ke-3.000. Pada RK sintetis 3.939 blok, Lampiran C (BoQ) baru mulai di blok 3.847, sehingga Lampiran C–G tidak pernah terlihat |
 | Backend | `GET /api/tender/preview/{file}?offset=&max_blocks=` → `next_offset` dan `sections` (Pokok Kontrak, Lampiran, BAB, BAGIAN + indeks blok); tabel dibaca lewat XML langsung |
 | Frontend | Tombol lompat per bagian di atas pratinjau, tombol "Muat berikutnya" (1.500 blok per halaman), respons usang diabaikan |
 | Bukti | `tests/test_docx_preview.py`: 8 bagian RK terdeteksi, Lampiran C bisa dibuka beserta tabel BoQ 657 item, gabungan semua halaman = seluruh dokumen; di DT lokal terdeteksi BAB I, BAB II, Lampiran 1A–8, Lampiran Kontrak I–II |
-| Belum | Belum dicoba di browser (hanya build + lint); cek visual setelah deploy |
+| Uji production | RK sintetis 3.940 blok + 657 item BoQ: dibuat dalam **4 dtk** (T2 terkonfirmasi; sebelumnya ±229 dtk); halaman 1 = 0,6 dtk; 8 bagian terdeteksi; lompat ke Lampiran C = 0,7 dtk dan tabel BoQ 658 baris tampil; bundle Vercel memuat tombol baru; CORS OK |
+| Belum | Cek visual di browser oleh Kamu |
