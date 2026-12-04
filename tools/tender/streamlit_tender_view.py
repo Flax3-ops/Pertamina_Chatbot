@@ -4,6 +4,7 @@ Interacts with the dedicated FastAPI service on http://127.0.0.1:8000.
 Directly extracts and displays key procurement information without tedious manual forms.
 """
 
+from tools.tender.filenames import build_docx_name
 import os
 import io
 import html
@@ -570,8 +571,7 @@ def render_tender_generator_page(render_download_card_fn, chat_store=None, threa
                             for field, label in text_fields.items()}
 
         # Optional Output Filename
-        clean_suggest = "".join(c if c.isalnum() or c in (" ", "-", "_") else "_" for c in form_nama)[:40].strip()
-        suggested_filename = f"Dokumen_Tender_{clean_suggest}.docx"
+        suggested_filename = build_docx_name("Dokumen_Tender", form_nama)
         previous_suggestion = st.session_state.get("_tender_suggested_filename")
         if st.session_state.get("inp_final_outname") in (None, previous_suggestion):
             st.session_state["inp_final_outname"] = suggested_filename

@@ -20,6 +20,7 @@ from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
+from docx.table import _Cell
 
 from . import placeholders as ph
 
@@ -88,12 +89,13 @@ def _table(doc, rows: List[List[str]], widths: Optional[List[float]] = None, hea
     table = doc.add_table(rows=len(rows), cols=max(len(r) for r in rows))
     table.style = "Table Grid"
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    for r, row in enumerate(rows):
-        for c, value in enumerate(row):
-            cell = table.cell(r, c)
+    # Sel lewat elemen XML langsung: table.cell(r, c) membangun ulang seluruh grid sel tiap panggilan
+    # (kuadratik untuk tabel BoQ ratusan baris).
+    for r, (tr, row) in enumerate(zip(table._tbl.tr_lst, rows)):
+        for c, (tc, value) in enumerate(zip(tr.tc_lst, row)):
             if widths:
-                cell.width = Cm(widths[c])
-            run = cell.paragraphs[0].add_run(str(value))
+                tc.width = Cm(widths[c])
+            run = _Cell(tc, table).paragraphs[0].add_run(str(value))
             run.font.name, run.font.size = FONT, Pt(9.5)
             run.bold = header and r == 0
     _para(doc, "", after=4)

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 from docx import Document
+from .filenames import safe_title
 from docx.shared import Pt, Cm, Inches, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -1898,11 +1899,7 @@ def render_tender_to_docx(tender_data: dict, output_filename: str = "",
     # ── Determine output filename ──
     if not output_filename:
         nama_pengadaan = (tender_data.get("cover_page") or {}).get("nama_pengadaan", "Dokumen_Tender")
-        safe_name = "".join(
-            c if c.isalnum() or c in (" ", "-", "_") else "_"
-            for c in nama_pengadaan
-        )[:50].strip()
-        output_filename = f"Dokumen_Tender_{safe_name}.docx"
+        output_filename = f"Dokumen_Tender_{safe_title(nama_pengadaan, default='Dokumen_Tender')}.docx"
 
     if not output_filename.endswith(".docx"):
         output_filename += ".docx"

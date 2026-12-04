@@ -253,6 +253,36 @@ class ReviseTest(ComposeBase):
                 revise.revise_rks(old["artifact_id"], "ganti jenis pengadaan menjadi Barang", output_dir=self.out,
                                   render_preview=False)
 
+    def test_instruksi_tak_bermakna_ditolak_tanpa_versi_baru(self):
+        old = self.compose()
+        before = sorted(p.name for p in self.out.iterdir())
+        # LLM yang "ngawur" memilih Judul/cover tidak boleh sampai dipakai untuk instruksi tak bermakna
+        bad = lambda prompt, **kw: json.dumps({"targets": ["ketentuan:1", "cover"]})  # noqa: E731
+        for llm_fn in (no_llm, bad):
+            with patch.object(llm, "complete", llm_fn):
+                for text in ("bagus ya", "terima kasih", "asdf qwerty", "ok"):
+                    with self.assertRaisesRegex(ValueError, "dipetakan"):
+                        revise.revise_rks(old["artifact_id"], text, output_dir=self.out, render_preview=False)
+        self.assertEqual(before, sorted(p.name for p in self.out.iterdir()))
+
+    def test_llm_menjawab_tidak_ada_ditolak(self):
+        old = self.compose()
+        for answer in ('{"targets": []}', "tidak ada", '{"targets": ["bukan:id"]}'):
+            with patch.object(llm, "complete", lambda p, a=answer, **kw: a):
+                with self.assertRaisesRegex(ValueError, "dipetakan"):
+                    revise.revise_rks(old["artifact_id"], "tolong dibuat lebih sesuai dengan kondisi lapangan",
+                                      output_dir=self.out, render_preview=False)
+
+    def test_pesan_terkunci_hanya_untuk_butir_terkunci(self):
+        old = self.compose()
+        with patch.object(llm, "complete", no_llm):
+            with self.assertRaisesRegex(ValueError, "form awal"):
+                revise.revise_rks(old["artifact_id"], "ganti judul pengadaan menjadi X", output_dir=self.out,
+                                  render_preview=False)
+            with self.assertRaises(ValueError) as cm:
+                revise.revise_rks(old["artifact_id"], "asdf qwerty", output_dir=self.out, render_preview=False)
+            self.assertNotIn("form awal", str(cm.exception))
+
     def test_artifact_lama_tanpa_content_ditolak(self):
         legacy = "a" * 32
         (self.out / legacy).mkdir()

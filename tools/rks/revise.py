@@ -26,6 +26,26 @@ _REPLACE = (
 )
 
 
+_INTENT = re.compile(
+    r"\b(ganti|ubah|revisi|perbaiki|perjelas|jelaskan|rinci|perinci|tambah|tambahkan|hapus|hilangkan|kurangi|"
+    r"lengkapi|sesuaikan|ringkas|perpanjang|perpendek|perbarui|koreksi|naikkan|turunkan|tingkatkan|tulis|"
+    r"susun|buat|pakai|gunakan|masukkan|sebutkan|samakan|ketatkan|longgarkan)\w*", re.I)
+_CHITCHAT = re.compile(
+    r"^\W*(?:(?:ok(?:e|ay)?|siap|sip|mantap|bagus|baik|good|nice|keren|terima\s*kasih|makasih|thanks?|thx|"
+    r"halo|hai|hi|hello|ya|iya|yes|y|sudah|cukup|mantul|wah|hmm+|test|tes|ping|banget|sekali|"
+    r"sangat|deh|dong|kok|lah|nih|tuh|ini|itu|dan|atau|yang)\b\W*)+$", re.I)
+PESAN_TIDAK_DIPETAKAN = ("Instruksi belum dapat dipetakan ke bagian tertentu. Sebutkan butir, bab, atau subbab "
+                         "(mis. \"perjelas subbab II.3\", \"ganti pengawas pekerjaan menjadi Kepala Terminal\", "
+                         "atau \"ubah bobot evaluasi teknis menjadi ...\").")
+
+
+def _bermakna(instruksi: str) -> bool:
+    """Saring pujian/obrolan/teks acak sebelum memanggil pemilih LLM: harus ada kata kerja perubahan atau cukup panjang."""
+    if _CHITCHAT.match(instruksi):
+        return False
+    return bool(_INTENT.search(instruksi)) or len(re.findall(r"[a-zA-Z0-9]+", instruksi)) >= 4
+
+
 def _tokens(text: str) -> set[str]:
     out = set()
     for w in re.findall(r"[a-z0-9]+", text.casefold()):
@@ -84,15 +104,20 @@ def resolve_targets(instruksi: str, content: dict) -> list[dict]:
             add(uid)
     if found:
         return found
-    # Terakhir: LLM memilih dari daftar unit (tanpa isi, hanya id dan judul).
+    # Terakhir: LLM memilih dari daftar unit (tanpa isi, hanya id dan judul); boleh menjawab "tidak ada".
+    if not _bermakna(instruksi):
+        return []
     listing = "\n".join(f"{u['id']}: {u['judul']}" for u in units)
     data = llm.parse_json(llm.complete(
         f"Instruksi revisi pengguna: {instruksi}\n\nDaftar bagian dokumen (id: judul):\n{listing}\n\n"
-        'Pilih paling banyak 3 id bagian yang HARUS diubah. Balas JSON saja: {"targets":["id"]}',
+        "Pilih paling banyak 3 id bagian yang HARUS diubah. Jika instruksi bukan permintaan perubahan dokumen "
+        "(pujian, ucapan terima kasih, obrolan, teks tidak bermakna) atau Anda tidak yakin bagian mana yang dimaksud, "
+        'jawab tidak ada. Balas JSON saja: {"targets":["id"]} atau {"targets":[]}',
         temperature=0, timeout=40))
-    if isinstance(data, dict):
-        for uid in data.get("targets") or []:
-            add(str(uid))
+    if isinstance(data, dict) and isinstance(data.get("targets"), list) and len(data["targets"]) <= 3:
+        for uid in data["targets"]:
+            if isinstance(uid, str):
+                add(uid.strip())
     return found
 
 
@@ -171,7 +196,7 @@ def revise_rks(artifact_id: str, instruksi: str, *, output_dir: Path = OUTPUT_DI
                render_preview: bool = True) -> dict:
     instruksi = (instruksi or "").strip()
     if len(instruksi) < 4:
-        raise ValueError("Tulis instruksi revisi (minimal 4 karakter).")
+        raise ValueError(PESAN_TIDAK_DIPETAKAN)
     old = get_document(artifact_id, output_dir)
     if old.get("status") == "gagal" or "content" not in old or "compose" not in old:
         raise ValueError("RKS ini dibuat dengan alur lama dan tidak mendukung revisi per bab. Susun ulang lewat form.")
@@ -179,8 +204,7 @@ def revise_rks(artifact_id: str, instruksi: str, *, output_dir: Path = OUTPUT_DI
     content = copy.deepcopy(old["content"])
     targets = resolve_targets(instruksi, content)
     if not targets:
-        raise ValueError("Instruksi belum dapat dipetakan ke bagian tertentu. Sebutkan butir, bab, atau subbab "
-                         "(mis. \"perjelas subbab II.3\" atau \"ganti pengawas pekerjaan menjadi ...\").")
+        raise ValueError(PESAN_TIDAK_DIPETAKAN)
     meta_in = old["compose"]
     ctx_file = output_dir / artifact_id / "context.json"
     refs = json.loads(ctx_file.read_text(encoding="utf-8")).get("refs", {}) if ctx_file.is_file() else {}

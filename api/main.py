@@ -24,6 +24,7 @@ from tools.tender.dp3_fields import build_field_status
 from tools.tender.docx import OUTPUT_DIR
 from tools.tender.docx import render_contract_to_docx_bytes
 from tools.tender.contract_archive import ContractArchive
+from tools.tender.filenames import safe_title
 from tools.tender.contract import render_rancangan_kontrak_docx
 from tools.tender.docx_preview import docx_blocks
 from tools.tender.paket import load_paket
@@ -497,8 +498,7 @@ def _safe_docx_name(requested: str, default_stem: str, prefix: str) -> str:
     if name in {".", ".."} or "/" in name or "\\" in name:
         raise HTTPException(status_code=422, detail="output_filename harus berupa nama file tanpa path.")
     if not name:
-        stem = "".join(c if c.isalnum() or c in (" ", "-", "_") else "_" for c in default_stem)[:50].strip()
-        name = f"{prefix}_{stem or 'Dokumen'}"
+        name = f"{prefix}_{safe_title(default_stem)}"
     if not name.lower().endswith(".docx"):
         name += ".docx"
     return name
