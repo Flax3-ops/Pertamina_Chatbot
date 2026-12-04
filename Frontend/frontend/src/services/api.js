@@ -273,9 +273,11 @@ export const tenderPackageService = {
   generateContract: (payload, opts) => runJob(
     () => api.post('/tender/contract/jobs', payload).then(r => r.data), opts),
 
-  /** Pratinjau ringkas DOCX (DT atau RK) sebagai blok paragraf/tabel. */
-  preview: (filename) =>
-    api.get(`/tender/preview/${encodeURIComponent(filename)}`).then(r => r.data),
+  /** Pratinjau ringkas DOCX (DT atau RK) sebagai blok paragraf/tabel, per halaman blok (offset). */
+  preview: (filename, { offset = 0, maxBlocks } = {}) =>
+    api.get(`/tender/preview/${encodeURIComponent(filename)}`, {
+      params: { offset, ...(maxBlocks ? { max_blocks: maxBlocks } : {}) },
+    }).then(r => r.data),
 
   tenderDownloadUrl: (filename) => apiUrl(`/api/tender/download/${encodeURIComponent(filename)}`),
   contractDownloadUrl: (filename) => apiUrl(`/api/tender/contract/download/${encodeURIComponent(filename)}`),
