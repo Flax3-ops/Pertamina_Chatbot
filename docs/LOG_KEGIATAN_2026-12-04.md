@@ -26,7 +26,9 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | 15.57 | ✅ Uji workflow "Backend jam kerja" (dijalankan manual, mode `auto`, run #5) | Kamu + Claude | **Lulus pertama kali**: login OIDC berhasil, status dihitung 1 (Jumat 15.57 WIB), minReplicas diubah 0 → 1, image tetap `aac6df8` |
 | Sore | ✅ T4 pratinjau per halaman + lompat per bagian; digabung ke `perbaikan-pertashop` `fede1b9` dan `deploy-azure` `4e3e5dd`; 143 test lolos kecuali error lama; build + lint frontend bersih | Claude | ✅ |
 | ±16.15 | ✅ Push, build `4e3e5dd`, deploy backend (Azure, revisi Healthy) + frontend (Vercel); uji T4 di production | Kamu + Claude | Lulus (bagian 8) |
-| Sore | ✅ #11 beres-beres (bagian 9) | Claude | Menunggu push |
+| Sore | ✅ #11 beres-beres (bagian 9) | Claude | ✅ |
+| Sore | Diagnosis "Dokumen RKS tidak ditemukan" saat revisi (laporan rekan) | Claude | Artifact RKS hanya di disk container, hilang tiap restart/scale-to-zero (bagian 10) |
+| Sore | ✅ Opsi A (arsip RKS di Supabase) + B (pesan error jelas) — sub agent, diperiksa sesi utama; `deploy-azure` `7c0f7e3` | Claude | Menunggu push (deploy backend **dan** frontend) |
 
 ## 2. Antrian hari ini
 
@@ -131,3 +133,13 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | Test lama `test_rks_chat` | ✅ penyebab: viewer Streamlit tersembunyi secara default sejak `dfea41f`; test kini membuka viewer dulu. **Seluruh 143 test lolos** |
 | Token HF lama | ⬜ Kamu: cabut token di huggingface.co → Settings → Access Tokens (pernah ditempel di chat; tidak dipakai production). Setelah itu baris `HF_TOKEN` di `.env` boleh dihapus |
 | Catatan | `Frontend/frontend/node_modules.bak_local/` (±160 MB, dibuat 19 Nov, tidak di-track) — boleh dihapus manual bila tidak dipakai |
+
+## 10. RKS hilang setelah restart — diagnosis dan perbaikan (siap rilis di `deploy-azure` `7c0f7e3`)
+| Item | Isi |
+|---|---|
+| Gejala | Revisi RKS (dan kadang generate) gagal: "Dokumen RKS tidak ditemukan." sementara hasil masih tampil di browser |
+| Penyebab | Artifact RKS hanya di `output/rks/` disk container (tanpa volume). Disk kosong setiap container diganti: scale-to-zero ±5 menit sepi (min replica 0), deploy/ubah setting, workflow jam kerja 2x sehari. Job di memori juga hilang bila restart di tengah proses |
+| A — arsip Supabase | `tools/rks/archive.py`: tabel `rks_artifacts` (1 baris/artifact, folder sebagai ZIP + metadata), disimpan setelah manifest ditulis (compose, revisi, alur lama), dipulihkan otomatis di `get_document` bila folder lokal hilang (atomik, nama file divalidasi, sha256 tetap dicek). Gagal DB → tetap jalan lokal |
+| B — pesan jelas | Job hilang: "Server sempat dimulai ulang sehingga proses terhenti…"; revisi 404: hasil ditandai tidak tersedia, tombol revisi/Tender dinonaktifkan; halaman Tender menjelaskan RKS tidak tersedia |
+| Pemeriksaan sesi utama | Test lama ternyata sempat membuat tabel kosong di Supabase dari `.env` lokal → `tests/__init__.py` kini mengosongkan `DATABASE_URL`; tabel kosong dihapus dan terbukti tidak muncul lagi setelah 153 test. Uji nyata ke Supabase (artifact sintetis): simpan, daftar, pulih, sha256 OK, baris uji dihapus. Pemulihan bersamaan tidak menghapus folder yang sedang dibaca |
+| Catatan | Artifact lama yang sudah hilang tidak bisa dipulihkan. Tidak ada pembersihan otomatis tabel (±0,5–1 MB per versi) — pantau ukuran Supabase. Job tetap di memori (restart di tengah proses tetap menghentikan job, tapi kini dijelaskan) |
