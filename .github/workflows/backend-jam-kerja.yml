@@ -1,6 +1,14 @@
-# Nyalakan backend (min replica 1) di jam kerja dan kembalikan ke 0 di luar jam kerja,
+# Menjaga backend (min replica 1) tetap menyala di jam kerja dan kembali ke 0 di luar jam kerja,
 # agar tidak ada cold start saat dipakai tapi kredit Azure for Students tetap hemat.
 # Aturan scale cron bawaan Azure tidak tersedia di environment "express", jadi dijadwalkan dari sini.
+#
+# Desain tahan molor: GitHub sering menunda atau melewatkan run terjadwal (pernah 45 menit sampai
+# 11 jam, dan satu run terlewat). Karena itu workflow berjalan TIAP JAM dan setiap run menghitung
+# status yang seharusnya dari waktu sekarang (Senin-Jumat 08:00-<18:00 WIB = 1, selain itu 0),
+# lalu mengubah scale hanya bila berbeda dari kondisi saat ini. Run yang terlewat atau terlambat
+# otomatis dikoreksi oleh run berikutnya. Logika waktu ada di scripts/jadwal_backend.py (ada test).
+#
+# Menit 17 dipilih karena GitHub menyarankan menghindari menit 0 (antrean paling padat di awal jam).
 #
 # Login Azure memakai OIDC (federated credential), tanpa password/secret. Identitas
 # "pertamina-backend-scheduler" hanya punya role Contributor pada Container App pertamina-backend.
@@ -12,20 +20,24 @@ name: Backend jam kerja
 
 on:
   schedule:
-    - cron: "0 1 * * 1-5"   # 08:00 WIB Senin-Jumat -> nyalakan
-    - cron: "0 11 * * 1-5"  # 18:00 WIB Senin-Jumat -> kembali scale-to-zero
+    - cron: "17 * * * *"   # tiap jam, setiap hari; status dihitung di dalam job
   workflow_dispatch:
     inputs:
       mode:
-        description: "on = min replica 1, off = min replica 0"
+        description: "auto = ikuti jam kerja WIB, on = paksa min replica 1, off = paksa min replica 0"
         required: true
-        default: "on"
+        default: "auto"
         type: choice
-        options: ["on", "off"]
+        options: ["auto", "on", "off"]
 
 permissions:
   id-token: write
   contents: read
+
+# Cegah dua run bersamaan (mis. run tertunda menumpuk dengan run berikutnya).
+concurrency:
+  group: backend-jam-kerja
+  cancel-in-progress: false
 
 env:
   AZURE_CLIENT_ID: 702d6bff-c68d-4d20-9234-b3ea1032d60f
@@ -39,28 +51,59 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Tentukan mode
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            MODE="${{ inputs.mode }}"
-          elif [ "${{ github.event.schedule }}" = "0 1 * * 1-5" ]; then
-            MODE=on
-          else
-            MODE=off
-          fi
-          if [ "$MODE" = "on" ]; then echo "MIN=1" >> "$GITHUB_ENV"; else echo "MIN=0" >> "$GITHUB_ENV"; fi
-          echo "Mode: $MODE"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/jadwal_backend.py
+          sparse-checkout-cone-mode: false
 
-      - uses: azure/login@v2
+      - name: Tentukan status yang diinginkan
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          MODE="${INPUT_MODE:-auto}"
+          case "$MODE" in
+            on)   DESIRED=1 ;;
+            off)  DESIRED=0 ;;
+            auto) DESIRED="$(python3 scripts/jadwal_backend.py)" ;;
+            *)    echo "Mode tidak dikenal: $MODE" >&2; exit 1 ;;
+          esac
+          WAKTU_WIB="$(TZ=Asia/Jakarta date '+%Y-%m-%d %H:%M (%A)')"
+          {
+            echo "MODE=$MODE"
+            echo "DESIRED=$DESIRED"
+            echo "WAKTU_WIB=$WAKTU_WIB"
+          } >> "$GITHUB_ENV"
+          echo "Mode=$MODE, waktu WIB=$WAKTU_WIB, diinginkan minReplicas=$DESIRED"
+
+      - uses: azure/login@v3
         with:
           client-id: ${{ env.AZURE_CLIENT_ID }}
           tenant-id: ${{ env.AZURE_TENANT_ID }}
           subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Ubah minimal replica
+      - name: Samakan minimal replica dengan status yang diinginkan
         run: |
           az extension add --name containerapp --upgrade --only-show-errors
-          az containerapp update -n "$APP_NAME" -g "$RESOURCE_GROUP" --min-replicas "$MIN" --only-show-errors -o none
+          CURRENT="$(az containerapp show -n "$APP_NAME" -g "$RESOURCE_GROUP" \
+            --query properties.template.scale.minReplicas -o tsv)"
+          CURRENT="${CURRENT:-0}"  # null/kosong berarti 0
+          if [ "$CURRENT" = "$DESIRED" ]; then
+            ACTION="tidak perlu (sudah sesuai)"
+          else
+            # Setiap perubahan scale membuat revisi baru dan me-restart container,
+            # karena itu hanya dijalankan bila nilainya berbeda.
+            az containerapp update -n "$APP_NAME" -g "$RESOURCE_GROUP" --min-replicas "$DESIRED" --only-show-errors -o none
+            ACTION="diubah $CURRENT -> $DESIRED"
+          fi
           az containerapp show -n "$APP_NAME" -g "$RESOURCE_GROUP" \
             --query "{minReplicas:properties.template.scale.minReplicas, maxReplicas:properties.template.scale.maxReplicas, state:properties.provisioningState}" -o table
-          echo "minReplicas=$MIN untuk $APP_NAME" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Backend jam kerja"
+            echo "| Item | Nilai |"
+            echo "|---|---|"
+            echo "| Waktu WIB | $WAKTU_WIB |"
+            echo "| Mode | $MODE |"
+            echo "| minReplicas saat ini | $CURRENT |"
+            echo "| minReplicas diinginkan | $DESIRED |"
+            echo "| Tindakan | $ACTION |"
+          } >> "$GITHUB_STEP_SUMMARY"
