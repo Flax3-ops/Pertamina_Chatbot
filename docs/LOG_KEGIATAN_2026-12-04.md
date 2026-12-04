@@ -3,7 +3,7 @@
 Proyek: Pertamina Chatbot (perbaikan Pertashop, feedback klien 27 Nov 2026).
 Rujukan: `docs/RENCANA_PERBAIKAN_PERTASHOP.md`, `docs/GELOMBANG3_SPEC.md`, `docs/DEPLOYMENT_TRACKER.md`.
 
-Status per 11.04 WIB. Legenda: ✅ selesai · ⏳ berjalan/menunggu · ⬜ belum dimulai.
+Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ selesai · ⏳ berjalan/menunggu · ⬜ belum dimulai.
 
 ---
 
@@ -24,8 +24,8 @@ Status per 11.04 WIB. Legenda: ✅ selesai · ⏳ berjalan/menunggu · ⬜ belum
 | # | Pekerjaan | Oleh | Status |
 |---|---|---|---|
 | 1 | Push rilis gelombang 3 | Kamu | ✅ |
-| 2 | Deploy backend `e4328f0` ke Azure + deploy ulang frontend ke Vercel | Claude | ⏳ berikutnya |
-| 3 | Uji alur penuh di production: susun RKS (±5 menit) → revisi chat → Tender → upload DP3 asli → unduh DT & Rancangan Kontrak | Claude | ⬜ setelah #2 |
+| 2 | Deploy backend `e4328f0` ke Azure + deploy ulang frontend ke Vercel | Claude | ✅ live, Drive tetap `kb.pertashop` |
+| 3 | Uji alur penuh di production (3A sub agent: RKS → Tender; 3B sesi utama: Tender + DP3 asli) | Claude | ✅ lulus, lihat bagian 6 |
 | 4 | Cek status OAuth consent screen Google Cloud project `pertamina-chatbot-514520` (bila *Testing*, token `kb.pertashop` kedaluwarsa ±8 Des) | Rekan pemilik project | ⏳ pesan sudah disiapkan, belum ada kabar |
 
 ### 🟡 Penting
@@ -49,7 +49,7 @@ Status per 11.04 WIB. Legenda: ✅ selesai · ⏳ berjalan/menunggu · ⬜ belum
 - **Dokumen terenkripsi:** DOCX ber-IRM/DRM dilewati dengan alasan yang benar.
 - **Verifikasi sebelum rilis:** test integrasi RKS → Tender lolos; 127 test lolos (kecuali error lama `test_rks_chat`); build frontend sukses; tidak ada data klien di commit.
 
-## 4. Kondisi production saat ini (sebelum deploy #2)
+## 4. Kondisi production sebelum deploy #2 (pagi)
 - Backend Azure: image `1d8cd7e` (rilis 1 Des), min replica 0 (cold start masih ada).
 - Frontend Vercel: versi 1 Des.
 - Google Drive: akun `kb.pertashop@gmail.com`, folder "Knowledge Base Pertashop" (`1yuv-Mfcs2lC7LX1SUXuGEcQ3mrcmxvs7`).
@@ -57,3 +57,38 @@ Status per 11.04 WIB. Legenda: ✅ selesai · ⏳ berjalan/menunggu · ⬜ belum
 ## 5. Catatan
 - Push hanya dilakukan oleh Kamu; Claude berhenti di commit lokal.
 - Data klien (`sample_klien/`) tetap di luar repo.
+
+## 6. Hasil uji production gelombang 3 (image `e4328f0`)
+
+### 3A — Alur RKS → Tender (sub agent, data sintetis)
+| Langkah | Hasil | Durasi |
+|---|---|---|
+| Klasifikasi jenis pengadaan (barang / jasa / gabungan) | ✅ benar semua | 0,3 dtk |
+| Susun RKS (6 bab, semua dari LLM, tidak ada bab kosong) | ✅ | 344 dtk (Lampiran II 107 dtk) |
+| Validasi form (kosong / CSMS tidak valid) | ✅ 422 dengan pesan jelas | – |
+| Unduh DOCX & preview PDF (LibreOffice container) | ✅ | <1 dtk |
+| Revisi "ganti pengawas" → hanya butir 33 berubah | ✅ | 4 dtk |
+| Revisi "perjelas subbab II.3" → hanya II.3 berubah | ✅ | 31 dtk |
+| `rks-info` dari paket v3 | ✅ sumber "paket", data sesuai | – |
+| Rancangan Kontrak dari paket: **Lampiran B = lingkup RKS v3 persis** (18.722 karakter, dicek ulang sesi utama) | ✅ | 4 dtk |
+| Pratinjau RK, halaman `/generate-rks` dan `/generate-tender?rks=` | ✅ | – |
+
+### 3B — Tender jalur judul manual + DP3 asli (sesi utama)
+| Langkah | Hasil | Durasi |
+|---|---|---|
+| Upload 21 berkas DP3 + ekstraksi | ✅ 8 field terisi; golongan usaha "tidak ditemukan"; lingkup 82.875 karakter; 4 berkas dilewati dengan alasan benar (DRM, password, data pribadi) | 51 dtk |
+| Generate Dokumen Tender (tanpa Bagian B) | ✅ | 61 dtk |
+| Rancangan Kontrak (Lampiran B dari Lampiran RKS Aspek Teknis; MPA ditandai belum diisi) | ✅ | 229 dtk |
+| Unduh DT & RK, pratinjau | ✅ DOCX valid 76 KB & 97 KB | <3 dtk |
+
+### Temuan
+| # | Temuan | Dampak | Usul |
+|---|---|---|---|
+| T1 | Instruksi revisi tidak bermakna ("bagus ya") tetap menulis ulang 3 bagian; "asdf qwerty" ditolak dengan pesan salah (tentang butir Judul terkunci) | Sedang: versi baru tanpa dasar, pesan membingungkan | Tolak instruksi yang tidak bisa dipetakan sebelum memanggil LLM |
+| T2 | Rancangan Kontrak dari DP3 butuh ±4 menit walau tanpa LLM (lingkup 82 ribu karakter + 657 item BoQ; backend dipakai paralel) | Rendah–sedang | Profiling render DOCX |
+| T3 | Nama file RK terpotong 50 karakter ("…Kapasitas 5.docx") | Kosmetik | Potong di batas kata / hilangkan titik |
+| T4 | Pratinjau RK dari DP3 terpotong di 3.000 blok | Rendah (ada penanda) | Pertimbangkan pratinjau per lampiran |
+
+### Data uji yang ditambahkan di production (untuk dibersihkan nanti)
+- RKS: `df86062f659d4949982539dbc0a26b9b` (v1), `371e2944716e46adbd1c7239f22b2c0a` (v2), `008d814c11bb4cb9ad71053ab5f1ff5e` (v3), `70e0814e16d040f7a734f0c41ffc07c6` (cabang "bagus ya") — di folder `output/` container (hilang saat restart).
+- Arsip kontrak Supabase: `3fd34a907f5c404ba01ddcfd052a2694` (uji 3A), `27f401cd4e1e45fa828fbf4265eb2114` (uji 3B, judul proyek klien).
