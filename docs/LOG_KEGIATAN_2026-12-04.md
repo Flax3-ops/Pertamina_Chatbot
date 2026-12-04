@@ -20,7 +20,10 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | Siang | ✅ Deploy gelombang 3 (backend + frontend) dan uji production 3A/3B | Claude | Lulus (bagian 6) |
 | Siang | ✅ Konfirmasi OAuth consent screen *In production* | Rekan pemilik project | — |
 | Siang | ✅ Login ulang `kb.pertashop` (token pasca-publikasi), secret Azure diperbarui, revisi baru | Kamu + Claude | Drive production terhubung |
-| Sore | ✅ #5 workflow jam kerja tiap jam + perbaikan T1–T3 (sub agent paralel, dilanjutkan setelah sesi terputus); `prof.out` yang ikut ter-commit dihapus; digabung ke `perbaikan-pertashop` dan `deploy-azure` `aac6df8`; 139 test lolos kecuali error lama | Claude | Menunggu push |
+| Sore | ✅ #5 workflow jam kerja tiap jam + perbaikan T1–T3 (sub agent paralel, dilanjutkan setelah sesi terputus); `prof.out` yang ikut ter-commit dihapus; digabung ke `perbaikan-pertashop` dan `deploy-azure` `aac6df8`; 139 test lolos kecuali error lama | Claude | ✅ |
+| ±15.15 | ✅ Push `deploy-azure` `aac6df8` dan `perbaikan-pertashop` `8df7acc` | Kamu | Sampai di fork |
+| ±15.20 | ✅ Build image `aac6df8` dan deploy backend ke Azure (frontend tidak berubah, tidak di-deploy ulang) | otomatis + Claude | Health OK, Drive `kb.pertashop` terhubung |
+| 15.57 | ✅ Uji workflow "Backend jam kerja" (dijalankan manual, mode `auto`, run #5) | Kamu + Claude | **Lulus pertama kali**: login OIDC berhasil, status dihitung 1 (Jumat 15.57 WIB), minReplicas diubah 0 → 1, image tetap `aac6df8` |
 
 ## 2. Antrian hari ini
 
@@ -35,8 +38,8 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 ### 🟡 Penting
 | # | Pekerjaan | Oleh | Status |
 |---|---|---|---|
-| 5 | Workflow jam kerja tiap jam + koreksi diri (tahan jadwal GitHub molor) | Claude (sub agent) | ✅ kode siap di `deploy-azure` `aac6df8` (cron `17 * * * *`, update hanya bila berbeda, `azure/login@v3`); aktif setelah push |
-| 6 | Verifikasi run jadwal 18.00 WIB (OIDC berhasil, replica kembali 0) | Claude (pemantau; sesi harus terbuka) | ⬜ |
+| 5 | Workflow jam kerja tiap jam + koreksi diri (tahan jadwal GitHub molor) | Claude (sub agent) | ✅ aktif di `deploy-azure` `aac6df8` (cron `17 * * * *`, update hanya bila berbeda, `azure/login@v3`); run manual #5 lulus (OIDC OK, 0 → 1). Akun `gh` Claude (Flax9) hanya punya akses baca ke fork, jadi pemicu manual harus dari akunmu |
+| 6 | Verifikasi run terjadwal pertama yang menurunkan replica ke 0 (run 18.17 WIB) | Claude (cek di Actions/Azure) | ⬜ |
 | 7 | Ganti password `kb.pertashop@gmail.com` (keamanan, opsional) | Kamu | ⬜ |
 
 ### 🟢 Setelah rilis / menunggu pihak lain
@@ -97,7 +100,7 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 - RKS: `df86062f659d4949982539dbc0a26b9b` (v1), `371e2944716e46adbd1c7239f22b2c0a` (v2), `008d814c11bb4cb9ad71053ab5f1ff5e` (v3), `70e0814e16d040f7a734f0c41ffc07c6` (cabang "bagus ya") — di folder `output/` container (hilang saat restart).
 - Arsip kontrak Supabase: `3fd34a907f5c404ba01ddcfd052a2694` (uji 3A), `27f401cd4e1e45fa828fbf4265eb2114` (uji 3B, judul proyek klien).
 
-## 7. Perbaikan sore (siap rilis di `deploy-azure` `aac6df8`)
+## 7. Perbaikan sore (live di production, image `aac6df8`)
 | Item | Penyebab | Perbaikan | Bukti |
 |---|---|---|---|
 | #5 Jadwal jam kerja | GitHub schedule molor/terlewat | Workflow tiap jam (menit 17), status dihitung dari jam WIB, update hanya bila berbeda, `concurrency`, `azure/login@v3` (Node 24) | Test kasus batas WIB lolos; YAML valid |
