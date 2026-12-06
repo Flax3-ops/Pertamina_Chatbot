@@ -65,7 +65,7 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    background-color: #eef2f8;
+    background-color: #e8eef6;
     color: #1e293b;
     transition: background-color 200ms ease, color 200ms ease;
   }
@@ -139,11 +139,11 @@
   /* Level 2: Main elevated cards (diffused multi-layer depth) */
   .surface-card {
     border-radius: 1rem;
-    border: 1px solid rgba(15, 23, 42, 0.12);
+    border: 1px solid rgba(15, 23, 42, 0.16);
     background-color: #ffffff;
     box-shadow:
-      0 10px 28px -4px rgba(15, 23, 42, 0.14),
-      0 4px 10px -2px rgba(15, 23, 42, 0.08);
+      0 10px 26px -4px rgba(15, 23, 42, 0.18),
+      0 4px 10px -2px rgba(15, 23, 42, 0.1);
     transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
   }
 
@@ -158,11 +158,11 @@
   /* Level 3: Interactive cards (prompt cards, clickable items) */
   .surface-card-interactive {
     border-radius: 1rem;
-    border: 1px solid rgba(15, 23, 42, 0.12);
+    border: 1px solid rgba(15, 23, 42, 0.16);
     background-color: #ffffff;
     box-shadow:
-      0 8px 20px -4px rgba(15, 23, 42, 0.13),
-      0 2px 6px -1px rgba(15, 23, 42, 0.07);
+      0 8px 20px -4px rgba(15, 23, 42, 0.16),
+      0 3px 8px -2px rgba(15, 23, 42, 0.09);
     transition:
       transform 180ms ease,
       border-color 180ms ease,
@@ -171,10 +171,12 @@
   }
 
   .surface-card-interactive:hover {
-    border-color: rgba(37, 99, 235, 0.45);
+    background-color: #f4f8ff;
+    border-color: #3b82f6;
+    transform: translateY(-2px);
     box-shadow:
-      0 14px 30px -4px rgba(37, 99, 235, 0.22),
-      0 4px 10px -2px rgba(15, 23, 42, 0.09);
+      0 14px 30px -4px rgba(37, 99, 235, 0.28),
+      0 4px 12px -2px rgba(15, 23, 42, 0.12);
   }
 
   .dark .surface-card-interactive {
@@ -188,6 +190,7 @@
   .dark .surface-card-interactive:hover {
     border-color: rgba(59, 130, 246, 0.55);
     background-color: #122442;
+    transform: translateY(-2px);
     box-shadow:
       0 14px 32px -4px rgba(37, 99, 235, 0.34),
       0 4px 10px -2px rgba(0, 0, 0, 0.45);
@@ -196,12 +199,19 @@
   /* Level 3b: Elevated floating chat composer */
   .composer-card {
     border-radius: 1rem;
-    border: 1px solid rgba(15, 23, 42, 0.15);
+    border: 1px solid rgba(15, 23, 42, 0.18);
     background-color: #ffffff;
     box-shadow:
-      0 12px 30px -4px rgba(15, 23, 42, 0.15),
-      0 4px 10px -2px rgba(15, 23, 42, 0.08);
+      0 12px 28px -4px rgba(15, 23, 42, 0.18),
+      0 4px 10px -2px rgba(15, 23, 42, 0.1);
     transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+  }
+
+  .composer-card:focus-within {
+    border-color: #2563eb;
+    box-shadow:
+      0 0 0 3px rgba(37, 99, 235, 0.16),
+      0 12px 28px -4px rgba(37, 99, 235, 0.22);
   }
 
   .dark .composer-card {

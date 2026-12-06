@@ -27,7 +27,7 @@ export default function Layout({
   const isChatPage = location.pathname === '/'
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[#f2f5fa] text-slate-800 transition-colors duration-200 dark:bg-[#081224] dark:text-slate-100">
+    <div className="flex h-dvh w-full overflow-hidden bg-[#e8eef6] text-slate-800 transition-colors duration-200 dark:bg-[#081224] dark:text-slate-100">
       <Sidebar
         collapsed={collapsed}
         onToggleCollapse={onToggleCollapse}

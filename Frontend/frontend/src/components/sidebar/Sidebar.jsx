@@ -134,8 +134,8 @@ export default function Sidebar({
           className={[
             'flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-xl py-2 pr-14 pl-2.5 text-left text-[13px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
             isActive
-              ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-slate-800 dark:text-white dark:ring-1 dark:ring-slate-700'
-              : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white',
+              ? 'bg-blue-50 font-semibold text-blue-700 ring-1 ring-blue-200/80 dark:bg-slate-800 dark:text-white dark:ring-slate-700'
+              : 'text-slate-700 hover:bg-slate-200/80 hover:text-slate-950 dark:text-slate-300 dark:hover:bg-slate-800/75 dark:hover:text-white',
           ].join(' ')}
         >
           <MessageSquare
@@ -345,18 +345,18 @@ export default function Sidebar({
                       'group flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-sm font-medium transition-colors',
                       collapsed ? 'lg:justify-center lg:px-0' : '',
                       isActive
-                        ? 'bg-blue-50 font-semibold text-blue-700 dark:bg-blue-500/15 dark:text-sky-300 dark:ring-1 dark:ring-blue-500/30'
-                        : 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/75 dark:hover:text-white',
+                        ? 'bg-blue-50 font-semibold text-blue-700 ring-1 ring-blue-200/80 dark:bg-blue-500/15 dark:text-sky-300 dark:ring-blue-500/30'
+                        : 'text-slate-700 hover:bg-slate-200/80 hover:text-blue-700 dark:text-slate-300 dark:hover:bg-slate-800/75 dark:hover:text-white',
                     ].join(' ')
                   }
                 >
                   {({ isActive }) => (
                     <>
                       <Icon
-                        className={`h-4 w-4 shrink-0 ${
+                        className={`h-4 w-4 shrink-0 transition-colors ${
                           isActive
                             ? 'text-blue-600 dark:text-sky-300'
-                            : 'text-slate-500 group-hover:text-slate-700 dark:text-slate-400 dark:group-hover:text-slate-200'
+                            : 'text-slate-500 group-hover:text-blue-600 dark:text-slate-400 dark:group-hover:text-slate-200'
                         }`}
                       />
                       <span className={collapsed ? 'lg:hidden' : 'min-w-0 flex-1 truncate'}>
