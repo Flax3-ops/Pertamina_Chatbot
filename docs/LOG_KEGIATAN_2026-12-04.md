@@ -28,7 +28,7 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | ±16.15 | ✅ Push, build `4e3e5dd`, deploy backend (Azure, revisi Healthy) + frontend (Vercel); uji T4 di production | Kamu + Claude | Lulus (bagian 8) |
 | Sore | ✅ #11 beres-beres (bagian 9) | Claude | ✅ |
 | Sore | Diagnosis "Dokumen RKS tidak ditemukan" saat revisi (laporan rekan) | Claude | Artifact RKS hanya di disk container, hilang tiap restart/scale-to-zero (bagian 10) |
-| Sore | ✅ Opsi A (arsip RKS di Supabase) + B (pesan error jelas) — sub agent, diperiksa sesi utama; `deploy-azure` `7c0f7e3` | Claude | Menunggu push (deploy backend **dan** frontend) |
+| Sore | ✅ Opsi A (arsip RKS di Supabase) + B (pesan error jelas) — sub agent, diperiksa sesi utama; `deploy-azure` `7c0f7e3` | Claude | ✅ live (`7c0f7e3`), terbukti: container diganti → RKS pulih dan bisa direvisi |
 
 ## 2. Antrian hari ini
 
@@ -143,3 +143,11 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | B — pesan jelas | Job hilang: "Server sempat dimulai ulang sehingga proses terhenti…"; revisi 404: hasil ditandai tidak tersedia, tombol revisi/Tender dinonaktifkan; halaman Tender menjelaskan RKS tidak tersedia |
 | Pemeriksaan sesi utama | Test lama ternyata sempat membuat tabel kosong di Supabase dari `.env` lokal → `tests/__init__.py` kini mengosongkan `DATABASE_URL`; tabel kosong dihapus dan terbukti tidak muncul lagi setelah 153 test. Uji nyata ke Supabase (artifact sintetis): simpan, daftar, pulih, sha256 OK, baris uji dihapus. Pemulihan bersamaan tidak menghapus folder yang sedang dibaca |
 | Catatan | Artifact lama yang sudah hilang tidak bisa dipulihkan. Tidak ada pembersihan otomatis tabel (±0,5–1 MB per versi) — pantau ukuran Supabase. Job tetap di memori (restart di tengah proses tetap menghentikan job, tapi kini dijelaskan) |
+
+## 11. Lanjutan (4–6 Des)
+| Item | Hasil |
+|---|---|
+| Uji production arsip RKS | Susun v1 (255 dtk) → revisi v2 → container diganti (`az containerapp update`, karena *express* tidak mendukung `revision restart`) → daftar, detail, DOCX, PDF, rks-info pulih; revisi v3 berhasil. 4 baris uji dihapus dari `rks_artifacts`. Variabel penanda `UJI_RESTART` tertinggal di setting Azure (tidak berbahaya) |
+| "Tidak bisa buka Drive kb.pertashop" | Penyebab: folder tidak dibagikan ke siapa pun. Sesuai keputusan Kamu: **siapa saja yang punya link — hanya lihat** (turun ke 4 subfolder dan isinya). Petunjuk di bawah tombol "Buka Drive" (sub agent) |
+| "Pindah tab tidak tersimpan" | Penyebab: state hanya di memori halaman. Sub agent: `useSessionState` (sessionStorage) untuk RKS, Tender, Amandemen; job aktif dicatat dan **dilanjutkan pantau** saat kembali (RKS, Tender); file lampiran perlu dipilih ulang; Amandemen bukan job sehingga hanya hasilnya diselamatkan. "Susun RKS Lain" kini juga mengosongkan form. Build OK, lint tanpa error baru |
+| Rilis | `deploy-azure` berisi petunjuk Drive + penyimpanan state — hanya frontend |
