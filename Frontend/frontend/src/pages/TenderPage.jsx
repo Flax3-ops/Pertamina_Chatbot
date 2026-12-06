@@ -16,12 +16,23 @@ import {
   RotateCcw,
   Eye,
 } from 'lucide-react'
-import { jobService, tenderPackageService, getErrorMessage } from '../services/api'
+import { jobService, tenderPackageService, resumeJob, isAbortError, getErrorMessage } from '../services/api'
 import { JobProgress, JobError } from '../components/JobStatus'
+import {
+  useSessionState, useJobAbort, readSession, writeSession, loadActiveJob, saveActiveJob,
+  clearActiveJob, clearSessionPage,
+} from '../hooks/useSessionState'
 import './FormPage.css'
 import './TenderPage.css'
 
 const RKS_ID_PATTERN = /^[0-9a-f]{32}$/
+
+// Kunci sessionStorage halaman ini (lihat hooks/useSessionState.js). Konstanta di bawah menjadi
+// nilai awal sehingga state "kosong" tidak ditulis ke storage.
+const PAGE = 'tender'
+const EMPTY_INFO = { judul: '', csms: '', golongan: '' }
+const NO_LIST = []
+const NO_OBJ = {}
 
 function FieldGroup({ label, children, hint, status }) {
   // status: entri field_status dari extract-context (tidak ditemukan / dihitung / ditemukan + sumber)
@@ -88,41 +99,55 @@ export default function TenderPage() {
   const [searchParams] = useSearchParams()
   const rksParam = searchParams.get('rks') || ''
   const rksId = RKS_ID_PATTERN.test(rksParam) ? rksParam : ''
+  const beginJob = useJobAbort()
 
-  const [step, setStep] = useState(1) // 1=info + DP3, 2=periksa data, 3=hasil
-  const [dp3Files, setDp3Files] = useState([])
+  // Saat dibuka: bila URL membawa RKS yang berbeda dari data tersimpan, data tersimpan dibuang
+  // (data dari URL menang). RKS sama -> data tersimpan dipakai dan info tidak diambil ulang
+  // (agar koreksi pengguna tidak tertimpa). Dijalankan sekali (initializer idempoten).
+  const [boot] = useState(() => {
+    if (rksId && readSession(PAGE, 'owner', '') !== rksId) clearSessionPage(PAGE)
+    if (rksId) writeSession(PAGE, 'owner', rksId)
+    const restored = rksId && readSession(PAGE, 'paketMeta', null) ? rksId : ''
+    return { skipFetchFor: restored, job: loadActiveJob(PAGE) }
+  })
+
+  const [step, setStep] = useSessionState(PAGE, 'step', 1) // 1=info + DP3, 2=periksa data, 3=hasil
+  const [dp3Files, setDp3Files] = useState([]) // objek File tidak dapat diserialisasi: hanya di memori
+  const [dp3Meta, setDp3Meta] = useSessionState(PAGE, 'dp3Meta', NO_LIST) // [{name, size}] pengingat pilih ulang
 
   // C3: info paket yang divalidasi pengguna (judul, CSMS, golongan usaha; boleh bertambah)
-  const [info, setInfo] = useState({ judul: '', csms: '', golongan: '' })
-  const [extraInfo, setExtraInfo] = useState([])
-  const [paketMeta, setPaketMeta] = useState(null) // {sumber, tidak_ditemukan}
-  const [rksLoading, setRksLoading] = useState(Boolean(rksId))
-  const [rksNotice, setRksNotice] = useState(null)
+  const [info, setInfo] = useSessionState(PAGE, 'info', EMPTY_INFO)
+  const [extraInfo, setExtraInfo] = useSessionState(PAGE, 'extraInfo', NO_LIST)
+  const [paketMeta, setPaketMeta] = useSessionState(PAGE, 'paketMeta', null) // {sumber, tidak_ditemukan}
+  const [rksLoading, setRksLoading] = useState(Boolean(rksId) && boot.skipFetchFor !== rksId)
+  const [rksNotice, setRksNotice] = useSessionState(PAGE, 'rksNotice', null)
 
   // Hasil ekstraksi
-  const [dp3Summary, setDp3Summary] = useState('')
-  const [savedDp3Summary, setSavedDp3Summary] = useState('')
-  const [dp3FilesProcessed, setDp3FilesProcessed] = useState([])
-  const [dp3FilesSkipped, setDp3FilesSkipped] = useState([])
-  const [contextHead, setContextHead] = useState('') // ringkasan dasar + info tambahan (di luar DP3)
-  const [fieldStatus, setFieldStatus] = useState({})
-  const [lingkup, setLingkup] = useState(null) // {teks, sumber} atau null
-  const [lingkupTeks, setLingkupTeks] = useState('')
-  const [extractIssues, setExtractIssues] = useState([])
+  const [dp3Summary, setDp3Summary] = useSessionState(PAGE, 'dp3Summary', '')
+  const [savedDp3Summary, setSavedDp3Summary] = useSessionState(PAGE, 'savedDp3Summary', '')
+  const [dp3FilesProcessed, setDp3FilesProcessed] = useSessionState(PAGE, 'dp3FilesProcessed', NO_LIST)
+  const [dp3FilesSkipped, setDp3FilesSkipped] = useSessionState(PAGE, 'dp3FilesSkipped', NO_LIST)
+  const [contextHead, setContextHead] = useSessionState(PAGE, 'contextHead', '') // ringkasan dasar + info tambahan (di luar DP3)
+  const [fieldStatus, setFieldStatus] = useSessionState(PAGE, 'fieldStatus', NO_OBJ)
+  const [lingkup, setLingkup] = useSessionState(PAGE, 'lingkup', null) // {teks, sumber} atau null
+  const [lingkupTeks, setLingkupTeks] = useSessionState(PAGE, 'lingkupTeks', '')
+  const [extractIssues, setExtractIssues] = useSessionState(PAGE, 'extractIssues', NO_LIST)
 
-  const [extracting, setExtracting] = useState(false)
-  const [generating, setGenerating] = useState(false)
+  // State sementara (tidak disimpan): proses berjalan, error, progres.
+  const [extracting, setExtracting] = useState(() => boot.job?.action === 'extract')
+  const [generating, setGenerating] = useState(() => boot.job?.action === 'tender' || (boot.job?.action === 'contract' && Boolean(boot.job?.tender)))
   const [error, setError] = useState(null)
   const [retryAction, setRetryAction] = useState(null)
   const [jobInfo, setJobInfo] = useState(null)
-  const [result, setResult] = useState(null) // {tender, contract, contractError}
+  const [result, setResult] = useSessionState(PAGE, 'result', null) // {tender, contract, contractError}
 
-  const [form, setForm] = useState(emptyForm)
+  const [form, setForm] = useSessionState(PAGE, 'form', emptyForm)
   const setField = (key, val) => setForm(f => ({ ...f, [key]: val }))
 
   // C1a/C2a: dari halaman RKS (?rks=<id>) isi info dari paket RKS.
   useEffect(() => {
-    if (!rksId) return undefined
+    if (!rksId || rksId === boot.skipFetchFor) return undefined
+    writeSession(PAGE, 'owner', rksId)
     let cancelled = false
     tenderPackageService.rksInfo(rksId)
       .then(p => {
@@ -142,67 +167,84 @@ export default function TenderPage() {
       })
       .finally(() => { if (!cancelled) setRksLoading(false) })
     return () => { cancelled = true }
-  }, [rksId, rksParam])
+  }, [rksId, rksParam]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const infoMissing = (key, value) => Boolean(paketMeta?.tidak_ditemukan?.includes(key)) && !value
 
-  const handleExtract = async () => {
-    setError(null)
-    setRetryAction(null)
-    setJobInfo(null)
-    setExtracting(true)
+  /**
+   * Jalankan satu alur job (ekstraksi / tender+kontrak / kontrak) dengan penanganan seragam.
+   * body(mk, live): mk(action, {prefix, extra}) membuat opts {signal, onProgress, onJobId} dan mencatat
+   * job aktif di sessionStorage; live() false setelah unmount. Unmount: polling berhenti, tanpa setState,
+   * job aktif dibiarkan agar dilanjutkan saat halaman dibuka lagi.
+   */
+  const runFlow = async (setBusy, errorFallback, retry, body) => {
+    const ac = beginJob()
+    const live = () => !ac.signal.aborted
+    const mk = (action, { prefix = '', extra = {} } = {}) => ({
+      signal: ac.signal,
+      onProgress: i => { if (live()) setJobInfo(prefix ? { ...i, message: `${prefix}${i.message}` } : i) },
+      onJobId: id => saveActiveJob(PAGE, { id, action, ...extra }),
+    })
+    setError(null); setRetryAction(null); setJobInfo(null); setBusy(true)
     try {
-      const fd = new FormData()
-      if (rksId) fd.append('rks_artifact_id', rksId)
-      dp3Files.forEach(f => fd.append('dp3_files', f))
-
-      const data = await jobService.extractContext(fd, { onProgress: setJobInfo })
-
-      const dp3Text = data.dp3_summary || ''
-      const baseText = data.base_context_summary || ''
-      setDp3Summary(dp3Text)
-      setSavedDp3Summary(dp3Text)
-      setDp3FilesProcessed(data.dp3_files_processed || [])
-      setDp3FilesSkipped(data.dp3_files_skipped || [])
-      setFieldStatus(data.field_status || {})
-      setExtractIssues(data.issues || [])
-      setLingkup(data.lingkup_pekerjaan || null)
-      setLingkupTeks(data.lingkup_pekerjaan?.teks || '')
-
-      const extraLines = extraInfo.filter(r => r.label.trim() && r.value.trim())
-        .map(r => `${r.label.trim()}: ${r.value.trim()}`)
-      const infoBlock = extraLines.length ? `--- INFORMASI TAMBAHAN PAKET ---\n${extraLines.join('\n')}` : ''
-      const head = [baseText, infoBlock].filter(Boolean).join('\n\n')
-      setContextHead(head)
-      const combined = dp3Text.trim() ? `${head}\n\n--- DOKUMEN PENDUKUNG (DP3) ---\n${dp3Text.trim()}` : head
-
-      // Info yang divalidasi pengguna menang atas hasil ekstraksi; selebihnya terisi dari dokumen.
-      setForm(f => ({
-        ...f,
-        nama_pengadaan: info.judul.trim() || data.nama_pengadaan || f.nama_pengadaan,
-        resiko_csms: info.csms || data.resiko_csms || f.resiko_csms,
-        golongan_usaha: info.golongan || data.golongan_usaha || f.golongan_usaha,
-        jangka_waktu_hari: data.jangka_waktu_hari != null ? String(data.jangka_waktu_hari) : f.jangka_waktu_hari,
-        mpa_hari: data.mpa_hari != null ? String(data.mpa_hari) : f.mpa_hari,
-        prime_cost: data.prime_cost != null ? String(data.prime_cost) : f.prime_cost,
-        total_dengan_kr: data.total_dengan_kr != null ? String(data.total_dengan_kr) : f.total_dengan_kr,
-        tkdn_minimal: data.tkdn_minimal != null ? String(data.tkdn_minimal) : f.tkdn_minimal,
-        metode_pemenuhan: data.metode_pemenuhan || f.metode_pemenuhan,
-        jenis_kontrak: data.jenis_kontrak || f.jenis_kontrak,
-        context_summary: combined || f.context_summary,
-        boq_items: data.boq_items?.length ? data.boq_items : f.boq_items,
-        officials: data.officials || f.officials,
-        rks_artifact_id: data.rks_artifact_id || (rksId || f.rks_artifact_id),
-      }))
-      setStep(2)
+      await body(mk, live)
+      if (live()) clearActiveJob(PAGE)
     } catch (e) {
-      setError(getErrorMessage(e, 'Gagal mengekstrak konteks dari dokumen.'))
-      setRetryAction(() => handleExtract)
+      if (isAbortError(e) || !live()) return
+      clearActiveJob(PAGE)
+      setError(getErrorMessage(e, errorFallback))
+      if (retry) setRetryAction(() => retry)
     } finally {
-      setExtracting(false)
-      setJobInfo(null)
+      if (live()) { setBusy(false); setJobInfo(null) }
     }
   }
+
+  const applyExtract = (data) => {
+    const dp3Text = data.dp3_summary || ''
+    const baseText = data.base_context_summary || ''
+    setDp3Summary(dp3Text)
+    setSavedDp3Summary(dp3Text)
+    setDp3FilesProcessed(data.dp3_files_processed || NO_LIST)
+    setDp3FilesSkipped(data.dp3_files_skipped || NO_LIST)
+    setFieldStatus(data.field_status || NO_OBJ)
+    setExtractIssues(data.issues || NO_LIST)
+    setLingkup(data.lingkup_pekerjaan || null)
+    setLingkupTeks(data.lingkup_pekerjaan?.teks || '')
+
+    const extraLines = extraInfo.filter(r => r.label.trim() && r.value.trim())
+      .map(r => `${r.label.trim()}: ${r.value.trim()}`)
+    const infoBlock = extraLines.length ? `--- INFORMASI TAMBAHAN PAKET ---\n${extraLines.join('\n')}` : ''
+    const head = [baseText, infoBlock].filter(Boolean).join('\n\n')
+    setContextHead(head)
+    const combined = dp3Text.trim() ? `${head}\n\n--- DOKUMEN PENDUKUNG (DP3) ---\n${dp3Text.trim()}` : head
+
+    // Info yang divalidasi pengguna menang atas hasil ekstraksi; selebihnya terisi dari dokumen.
+    setForm(f => ({
+      ...f,
+      nama_pengadaan: info.judul.trim() || data.nama_pengadaan || f.nama_pengadaan,
+      resiko_csms: info.csms || data.resiko_csms || f.resiko_csms,
+      golongan_usaha: info.golongan || data.golongan_usaha || f.golongan_usaha,
+      jangka_waktu_hari: data.jangka_waktu_hari != null ? String(data.jangka_waktu_hari) : f.jangka_waktu_hari,
+      mpa_hari: data.mpa_hari != null ? String(data.mpa_hari) : f.mpa_hari,
+      prime_cost: data.prime_cost != null ? String(data.prime_cost) : f.prime_cost,
+      total_dengan_kr: data.total_dengan_kr != null ? String(data.total_dengan_kr) : f.total_dengan_kr,
+      tkdn_minimal: data.tkdn_minimal != null ? String(data.tkdn_minimal) : f.tkdn_minimal,
+      metode_pemenuhan: data.metode_pemenuhan || f.metode_pemenuhan,
+      jenis_kontrak: data.jenis_kontrak || f.jenis_kontrak,
+      context_summary: combined || f.context_summary,
+      boq_items: data.boq_items?.length ? data.boq_items : f.boq_items,
+      officials: data.officials || f.officials,
+      rks_artifact_id: data.rks_artifact_id || (rksId || f.rks_artifact_id),
+    }))
+    setStep(2)
+  }
+
+  const handleExtract = () => runFlow(setExtracting, 'Gagal mengekstrak konteks dari dokumen.', handleExtract, async (mk) => {
+    const fd = new FormData()
+    if (rksId) fd.append('rks_artifact_id', rksId)
+    dp3Files.forEach(f => fd.append('dp3_files', f))
+    applyExtract(await jobService.extractContext(fd, mk('extract')))
+  })
 
   const rebuildContext = (dp3Part) => {
     const combined = dp3Part.trim() ? `${contextHead}\n\n--- DOKUMEN PENDUKUNG (DP3) ---\n${dp3Part.trim()}` : contextHead
@@ -249,63 +291,102 @@ export default function TenderPage() {
     tender_filename: tenderFilename || '',
   })
 
-  const runContract = async (tenderFilename, tenderResult) => {
+  // Rancangan Kontrak (job 2/2). Gagal biasa -> disimpan sebagai contractError (tender tetap tersedia);
+  // pembatalan (unmount) dilempar ulang agar tidak ada setState. `resumeId`: lanjutkan job yang sudah ada.
+  const runContract = async (tenderResult, mk, live, resume) => {
+    const opts = mk('contract', { prefix: '2/2 Rancangan Kontrak: ', extra: { tender: tenderResult } })
     try {
-      const contract = await tenderPackageService.generateContract(contractPayload(tenderFilename), {
-        onProgress: i => setJobInfo({ ...i, message: `2/2 Rancangan Kontrak: ${i.message}` }),
-      })
+      const contract = resume
+        ? await resumeJob(resume.id, { ...opts, startedAt: resume.startedAt })
+        : await tenderPackageService.generateContract(contractPayload(tenderResult?.filename), opts)
+      if (!live()) return
       setResult({ tender: tenderResult, contract, contractError: null })
     } catch (e) {
+      if (isAbortError(e) || !live()) throw e
       setResult({ tender: tenderResult, contract: null,
                   contractError: getErrorMessage(e, 'Gagal membuat Rancangan Kontrak.') })
     }
   }
 
-  const handleGenerate = async (e) => {
-    e?.preventDefault?.()
-    setError(null)
-    setRetryAction(null)
-    setJobInfo(null)
-    setGenerating(true)
-    try {
-      const payload = {
-        ...form,
-        prime_cost: toNumber(form.prime_cost),
-        total_dengan_kr: toNumber(form.total_dengan_kr),
-        tkdn_minimal: toNumber(form.tkdn_minimal) || 0,
-        jangka_waktu_hari: toInt(form.jangka_waktu_hari),
-        separate_contract: true,
+  // resume: {id, action: 'tender'|'contract', startedAt, tender?} dari job aktif tersimpan.
+  const generateFlow = (resume) => runFlow(setGenerating, 'Gagal menghasilkan Dokumen Tender.', handleGenerate, async (mk, live) => {
+    let tender
+    let contractResume = null
+    if (resume?.action === 'contract') {
+      tender = resume.tender
+      contractResume = resume
+    } else {
+      const tenderOpts = mk('tender', { prefix: '1/2 Dokumen Tender: ' })
+      if (resume) {
+        tender = await resumeJob(resume.id, { ...tenderOpts, startedAt: resume.startedAt })
+      } else {
+        const payload = {
+          ...form,
+          prime_cost: toNumber(form.prime_cost),
+          total_dengan_kr: toNumber(form.total_dengan_kr),
+          tkdn_minimal: toNumber(form.tkdn_minimal) || 0,
+          jangka_waktu_hari: toInt(form.jangka_waktu_hari),
+          separate_contract: true,
+        }
+        delete payload.mpa_hari
+        tender = await jobService.generateTender(payload, tenderOpts)
       }
-      delete payload.mpa_hari
-      const tender = await jobService.generateTender(payload, {
-        onProgress: i => setJobInfo({ ...i, message: `1/2 Dokumen Tender: ${i.message}` }),
-      })
-      await runContract(tender.filename, tender)
-      setStep(3)
-    } catch (err) {
-      setError(getErrorMessage(err, 'Gagal menghasilkan Dokumen Tender.'))
-      setRetryAction(() => handleGenerate)
-    } finally {
-      setGenerating(false)
-      setJobInfo(null)
     }
+    if (!live()) return
+    await runContract(tender, mk, live, contractResume)
+    if (live()) setStep(3)
+  })
+
+  const handleGenerate = (e) => {
+    e?.preventDefault?.()
+    return generateFlow(null)
   }
 
   const handleRetryContract = async () => {
-    setGenerating(true)
-    setJobInfo(null)
-    await runContract(result?.tender?.filename, result?.tender)
-    setGenerating(false)
-    setJobInfo(null)
+    const tender = result?.tender
+    await runFlow(setGenerating, 'Gagal membuat Rancangan Kontrak.', null,
+      (mk, live) => runContract(tender, mk, live, null))
   }
 
+  // Kembali ke halaman saat ada job berjalan: lanjutkan pantau, lalu terapkan hasil seperti alur normal.
+  useEffect(() => {
+    const job = boot.job
+    if (!job) return
+    if (job.action === 'extract') {
+      // File DP3 tidak tersimpan: bila gagal, pengguna menekan "Lanjut" lagi (tanpa tombol Coba lagi).
+      queueMicrotask(() => runFlow(setExtracting, 'Gagal mengekstrak konteks dari dokumen.', null, async (mk) => {
+        applyExtract(await resumeJob(job.id, { ...mk('extract'), startedAt: job.startedAt }))
+      }))
+    } else if (job.action === 'tender' || (job.action === 'contract' && job.tender)) {
+      queueMicrotask(() => generateFlow(job))
+    } else {
+      // Catatan job tidak dikenal: buang (flag busy awal hanya true untuk aksi yang dikenal).
+      clearActiveJob(PAGE)
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "Buat Dokumen Lain": kosongkan hasil, form, dan hasil ekstraksi tersimpan; info pengadaan dipertahankan.
   const resetAll = () => {
+    clearActiveJob(PAGE)
     setStep(1)
     setResult(null)
     setError(null)
+    setRetryAction(null)
+    setDp3Files([]); setDp3Meta(NO_LIST)
+    setExtraInfo(NO_LIST)
+    setDp3Summary(''); setSavedDp3Summary(''); setContextHead('')
+    setDp3FilesProcessed(NO_LIST); setDp3FilesSkipped(NO_LIST)
+    setFieldStatus(NO_OBJ); setLingkup(null); setLingkupTeks(''); setExtractIssues(NO_LIST)
     setForm({ ...emptyForm, rks_artifact_id: rksId || null, nama_pengadaan: info.judul,
               resiko_csms: info.csms, golongan_usaha: info.golongan })
   }
+
+  const changeDp3Files = (next) => {
+    const files = typeof next === 'function' ? next(dp3Files) : next
+    setDp3Files(files)
+    setDp3Meta(files.length ? files.map(f => ({ name: f.name, size: f.size })) : NO_LIST)
+  }
+  const needReselectDp3 = dp3Files.length === 0 && dp3Meta.length > 0
 
   const busy = extracting || generating
   const canExtract = info.judul.trim().length > 0 && !busy && !rksLoading
@@ -402,7 +483,13 @@ export default function TenderPage() {
             </button>
           </div>
 
-          <Dp3DropZone files={dp3Files} onChange={setDp3Files} />
+          <Dp3DropZone files={dp3Files} onChange={changeDp3Files} />
+          {needReselectDp3 && (
+            <p className="field-hint" role="status">
+              Dokumen DP3 yang Anda pilih sebelumnya ({dp3Meta.map(m => m.name).join(', ')}) tidak tersimpan
+              setelah pindah halaman. Pilih ulang file DP3 bila ingin diekstrak lagi; hasil ekstraksi yang sudah ada tetap tersimpan.
+            </p>
+          )}
 
           <button className="primary-btn" onClick={handleExtract} disabled={!canExtract}>
             {extracting ? <><Loader2 size={15} className="spin" /> Mengekstrak Konteks…</> : 'Lanjut →'}
