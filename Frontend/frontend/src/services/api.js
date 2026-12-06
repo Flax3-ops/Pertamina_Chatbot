@@ -151,29 +151,95 @@ export default api
 // `{job_id}`, lalu status dipoll lewat GET /api/jobs/{id} dengan request pendek.
 // Job disimpan in-memory di backend: hilang bila server restart (404 -> minta pengguna mengulang).
 
-const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms))
 const COLD_START_HINT_MS = 8000
 const isNetworkError = (err) => !err?.response
+
+const abortError = () => Object.assign(new Error('Pemantauan job dihentikan.'), { code: 'aborted' })
+/** Apakah error ini berarti pemantauan sengaja dihentikan (unmount), bukan kegagalan job. */
+export const isAbortError = (err) => err?.code === 'aborted'
+
+/** Tidur yang dapat dibatalkan lewat AbortSignal (menolak dengan error `aborted`). */
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) { reject(abortError()); return }
+  let timer
+  const onAbort = () => { clearTimeout(timer); reject(abortError()) }
+  timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve() }, ms)
+  signal?.addEventListener('abort', onAbort, { once: true })
+})
+
+const makeEmit = (onProgress, t0) => (info) => {
+  try { onProgress({ elapsedMs: Date.now() - t0, ...info }) } catch { /* abaikan error UI */ }
+}
+
+/**
+ * Polling status job sampai selesai (dipakai runJob dan resumeJob).
+ * Request pendek; toleran terhadap gangguan jaringan sesaat. Berhenti segera (error `aborted`)
+ * bila `signal` dibatalkan.
+ */
+async function pollJob(jobId, {
+  emit, deadlineAt, intervalMs, pollTimeoutMs, maxPollFailures, jobLostMessage, signal,
+}) {
+  let failures = 0
+  while (Date.now() < deadlineAt) {
+    if (signal?.aborted) throw abortError()
+    let job
+    try {
+      job = await api.get(`/jobs/${encodeURIComponent(jobId)}`, { timeout: pollTimeoutMs, signal }).then(r => r.data)
+      failures = 0
+    } catch (err) {
+      if (signal?.aborted) throw abortError()
+      if (err?.response?.status === 404) {
+        // Job disimpan di memori server: hilang bila server dimulai ulang di tengah proses.
+        throw Object.assign(new Error(jobLostMessage, { cause: err }), { code: 'job_lost' })
+      }
+      failures += 1
+      if (failures > maxPollFailures) {
+        throw new Error('Koneksi ke server terputus. Periksa jaringan Anda lalu coba lagi.', { cause: err })
+      }
+      emit({ phase: 'running', message: 'Menyambung kembali ke server…' })
+      await sleep(intervalMs, signal)
+      continue
+    }
+    if (signal?.aborted) throw abortError()
+    if (job.status === 'done') return job.result
+    if (job.status === 'error') throw new Error(job.error || 'Proses gagal.')
+    emit({
+      phase: job.status,
+      message: job.progress || (job.status === 'queued' ? 'Menunggu giliran diproses…' : 'Sedang diproses…'),
+      progress: job.progress,
+      pct: job.progress_pct,
+    })
+    await sleep(intervalMs, signal)
+  }
+  throw new Error('Proses terlalu lama. Silakan coba lagi nanti.')
+}
+
+const DEFAULT_JOB_LOST = 'Server sempat dimulai ulang sehingga proses terhenti. Silakan susun ulang.'
 
 /**
  * Jalankan job di background dan tunggu sampai selesai.
  * @param {() => Promise<{job_id: string}>} startFn  memanggil endpoint `/jobs` (mis. api.post(...).then(r => r.data))
- * @param {{onProgress?: Function, intervalMs?: number, maxWaitMs?: number, pollTimeoutMs?: number, maxPollFailures?: number}} [opts]
+ * @param {{onProgress?: Function, onJobId?: (id: string) => void, signal?: AbortSignal, intervalMs?: number, maxWaitMs?: number, pollTimeoutMs?: number, maxPollFailures?: number}} [opts]
  *   onProgress dipanggil dengan {phase: 'starting'|'queued'|'running', message, progress, pct, elapsedMs}.
+ *   onJobId dipanggil segera setelah job dibuat (untuk disimpan agar bisa dilanjutkan lewat resumeJob),
+ *   walau `signal` sudah dibatalkan. `signal` menghentikan polling (job di server tetap berjalan).
  * @returns {Promise<any>} `result` job. Melempar Error berpesan jelas bila gagal / job hilang / melewati batas waktu.
  */
 export async function runJob(startFn, {
   onProgress = () => {},
+  onJobId = () => {},
+  signal,
   intervalMs = 2000,
   maxWaitMs = 15 * 60 * 1000,
   pollTimeoutMs = 20000,
   maxPollFailures = 6,
-  jobLostMessage = 'Server sempat dimulai ulang sehingga proses terhenti. Silakan susun ulang.',
+  jobLostMessage = DEFAULT_JOB_LOST,
 } = {}) {
   const t0 = Date.now()
-  const emit = (info) => { try { onProgress({ elapsedMs: Date.now() - t0, ...info }) } catch { /* abaikan error UI */ } }
+  const emit = makeEmit(onProgress, t0)
 
   // 1. Mulai job. Bila lambat (cold start), tampilkan pesan menyiapkan server alih-alih error.
+  if (signal?.aborted) throw abortError()
   emit({ phase: 'starting', message: 'Mengirim permintaan…' })
   const hint = setTimeout(
     () => emit({ phase: 'starting', message: 'Menyiapkan server, mohon tunggu…' }),
@@ -190,7 +256,7 @@ export async function runJob(startFn, {
         // Gagal jaringan tanpa respons (server masih bangun): coba lagi beberapa kali.
         if (isNetworkError(err) && attempt < 2) {
           emit({ phase: 'starting', message: 'Menyiapkan server, mohon tunggu…' })
-          await sleep(3000)
+          await sleep(3000, signal)
           continue
         }
         throw err
@@ -200,38 +266,36 @@ export async function runJob(startFn, {
     clearTimeout(hint)
   }
   if (!jobId) throw new Error('Server tidak mengembalikan ID job. Silakan coba lagi.')
+  try { onJobId(jobId) } catch { /* abaikan error penyimpanan */ }
 
-  // 2. Polling dengan request pendek; toleran terhadap gangguan jaringan sesaat.
-  let failures = 0
-  while (Date.now() - t0 < maxWaitMs) {
-    let job
-    try {
-      job = await api.get(`/jobs/${encodeURIComponent(jobId)}`, { timeout: pollTimeoutMs }).then(r => r.data)
-      failures = 0
-    } catch (err) {
-      if (err?.response?.status === 404) {
-        // Job disimpan di memori server: hilang bila server dimulai ulang di tengah proses.
-        throw Object.assign(new Error(jobLostMessage, { cause: err }), { code: 'job_lost' })
-      }
-      failures += 1
-      if (failures > maxPollFailures) {
-        throw new Error('Koneksi ke server terputus. Periksa jaringan Anda lalu coba lagi.', { cause: err })
-      }
-      emit({ phase: 'running', message: 'Menyambung kembali ke server…' })
-      await sleep(intervalMs)
-      continue
-    }
-    if (job.status === 'done') return job.result
-    if (job.status === 'error') throw new Error(job.error || 'Proses gagal.')
-    emit({
-      phase: job.status,
-      message: job.progress || (job.status === 'queued' ? 'Menunggu giliran diproses…' : 'Sedang diproses…'),
-      progress: job.progress,
-      pct: job.progress_pct,
-    })
-    await sleep(intervalMs)
-  }
-  throw new Error('Proses terlalu lama. Silakan coba lagi nanti.')
+  // 2. Polling.
+  return pollJob(jobId, {
+    emit, deadlineAt: t0 + maxWaitMs, intervalMs, pollTimeoutMs, maxPollFailures, jobLostMessage, signal,
+  })
+}
+
+/**
+ * Lanjutkan memantau job yang sudah ada (mis. setelah pindah menu / refresh) dengan logika polling
+ * yang sama seperti runJob. Batas waktu dihitung dari sekarang; `startedAt` hanya untuk tampilan waktu berjalan.
+ * 404 -> Error `code: 'job_lost'`; `signal` dibatalkan -> Error `code: 'aborted'` (lihat isAbortError).
+ * @param {string} jobId
+ * @param {{onProgress?: Function, signal?: AbortSignal, startedAt?: number, intervalMs?: number, maxWaitMs?: number, pollTimeoutMs?: number, maxPollFailures?: number, jobLostMessage?: string}} [opts]
+ */
+export async function resumeJob(jobId, {
+  onProgress = () => {},
+  signal,
+  startedAt = Date.now(),
+  intervalMs = 2000,
+  maxWaitMs = 15 * 60 * 1000,
+  pollTimeoutMs = 20000,
+  maxPollFailures = 6,
+  jobLostMessage = DEFAULT_JOB_LOST,
+} = {}) {
+  const emit = makeEmit(onProgress, startedAt)
+  emit({ phase: 'running', message: 'Melanjutkan pemantauan proses…' })
+  return pollJob(jobId, {
+    emit, deadlineAt: Date.now() + maxWaitMs, intervalMs, pollTimeoutMs, maxPollFailures, jobLostMessage, signal,
+  })
 }
 
 /** Versi job dari endpoint yang sama dengan tenderService/rksService (endpoint lama tidak berubah). */
