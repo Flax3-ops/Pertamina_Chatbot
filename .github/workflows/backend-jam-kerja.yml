@@ -1,10 +1,14 @@
+# CADANGAN. Penjadwal utama sekarang Azure Logic Apps (pertamina-backend-nyala 06:50 dan
+# pertamina-backend-mati 19:00 WIB, Senin-Jumat; lihat deploy/logicapp/README.md). Workflow ini
+# dipertahankan sebagai pengaman bila Logic Apps gagal, dengan jam kerja yang sama.
+#
 # Menjaga backend (min replica 1) tetap menyala di jam kerja dan kembali ke 0 di luar jam kerja,
 # agar tidak ada cold start saat dipakai tapi kredit Azure for Students tetap hemat.
 # Aturan scale cron bawaan Azure tidak tersedia di environment "express", jadi dijadwalkan dari sini.
 #
 # Desain tahan molor: GitHub sering menunda atau melewatkan run terjadwal (pernah 45 menit sampai
 # 11 jam, dan satu run terlewat). Karena itu workflow berjalan TIAP JAM dan setiap run menghitung
-# status yang seharusnya dari waktu sekarang (Senin-Jumat 08:00-<18:00 WIB = 1, selain itu 0),
+# status yang seharusnya dari waktu sekarang (Senin-Jumat 06:50-<19:00 WIB = 1, selain itu 0),
 # lalu mengubah scale hanya bila berbeda dari kondisi saat ini. Run yang terlewat atau terlambat
 # otomatis dikoreksi oleh run berikutnya. Logika waktu ada di scripts/jadwal_backend.py (ada test).
 #
