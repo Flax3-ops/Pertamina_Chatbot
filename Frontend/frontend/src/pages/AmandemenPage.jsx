@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import {
   FilePen,
   AlertCircle,
@@ -16,7 +16,14 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { amendmentService, getErrorMessage } from '../services/api'
+import { useSessionState, readSession, writeSession, removeSession } from '../hooks/useSessionState'
 import './FormPage.css'
+
+// Kunci sessionStorage halaman ini (lihat hooks/useSessionState.js).
+const PAGE = 'amandemen'
+// Generate amandemen adalah satu request panjang (bukan job), jadi tidak bisa dipantau ulang: bila halaman
+// ditinggalkan saat berjalan, hasilnya tetap ditulis ke storage begitu respons tiba.
+const PENDING_MAX_MS = 3 * 60 * 1000
 
 function FieldGroup({ label, children, hint }) {
   return (
@@ -28,54 +35,67 @@ function FieldGroup({ label, children, hint }) {
   )
 }
 
+const DEFAULT_FORM = {
+  contract_id: 'template_ikn',
+  project_name: 'Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara',
+  contract_ref: 'SP-068/PND900000/2024-S0',
+  contract_date: '25 April 2024',
+  amendment_level: 'Amendemen II',
+  tanggal_amendemen: '',
+  company_name: 'PT Pertamina Patra Niaga',
+  company_office: 'Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta',
+  company_rep_name: 'Riki Madyanto',
+  company_rep_title: 'Sr. Manager Opt. & Maint. Kalimantan',
+  contractor_name: 'PT PGAS Solution',
+  contractor_office: 'Jakarta Pusat dan berkantor pusat di Jakarta',
+  contractor_rep_name: 'Heru Indriatno',
+  contractor_rep_title: 'Direktur Teknik dan Pengembangan',
+  nilai_pekerjaan_baru: 28642900000,
+  tanggal_sp3mk: '14 Maret 2024',
+  nomor_sp3mk: 'SP3MK-007/PND900000/2024-S0',
+  durasi_bulan_pemeliharaan: 6,
+  tanggal_berlaku_amendemen: '04 September 2025',
+  mpp_hari: 839,
+  mpl_hari: 749,
+  mpa_hari: 90,
+  mpl_tanggal: '01 April 2026',
+  mpa_tanggal: '30 Juni 2026',
+  durasi_kontrak_hari: 180,
+  tanggal_akhir_kontrak: '25 Juni 2027',
+  lingkup_pekerjaan: '2. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR adalah Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B-I AMENDEMEN II.',
+  tambahan_pekerjaan: '3. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR Pengadaan 1 (Satu) Unit Pompa PMK Kap. 3000 GPM di IT Balikpapan dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B KONTRAK dengan penambahan terdapat dalam Lampiran B-I AMENDEMEN II.',
+  dasar_dokumen_text: [
+    'Surat KONTRAKTOR kepada PERUSAHAAN No.10150.S/DPPU-IKN/PGAS/XI/2025 tanggal 21 November 2025 perihal Revisi Penawaran Harga dan Waktu pada Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara;',
+    'Notulen Rapat No.NR-794/PND95C000/2025-S5 tanggal 13 Oktober 2025 perihal War Room dan Pembahasan Pengajuan Amendemen Pekerjaan Pembangunan DPPU Ibu Kota Nusantara (IKN) Penajam Paser Utara;',
+    'Notulen Rapat No.NR-950/PND95C000/2025-S5 tanggal 18 November 2025 perihal Pembahasan Pengajuan Amendemen Pekerjaan Pembangunan DPPU Ibu Kota Nusantara (IKN) Penajam Paser Utara;',
+    'Berita Acara Klarifikasi dan Negosiasi Amendemen Waktu dan Biaya No.951/PND95C000/2025-S5 tanggal 02 Desember 2025.',
+  ].join('\n'),
+}
+
 export default function AmandemenPage() {
-  const [tab, setTab] = useState('generate') // 'generate' | 'history'
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
+  const [tab, setTab] = useSessionState(PAGE, 'tab', 'generate') // 'generate' | 'history'
   const [contracts, setContracts] = useState([])
-  const [selectedContractId, setSelectedContractId] = useState('template_ikn')
+  const [selectedContractId, setSelectedContractId] = useSessionState(PAGE, 'contractId', 'template_ikn')
   const [loadingContracts, setLoadingContracts] = useState(false)
   const [loadingContext, setLoadingContext] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState(null)
-  const [result, setResult] = useState(null)
+  const [result, setResult] = useSessionState(PAGE, 'result', null)
+  // Request generate yang ditinggalkan saat berjalan (tidak dapat dilanjutkan; hasil ditulis ke storage saat tiba).
+  const [pendingSince] = useState(() => {
+    const t = readSession(PAGE, 'pending', 0)
+    return Date.now() - t < PENDING_MAX_MS && t ? t : 0
+  })
+  const [pendingDismissed, setPendingDismissed] = useState(false)
   const [historyList, setHistoryList] = useState([])
   const [loadingHistory, setLoadingHistory] = useState(false)
 
-  const [form, setForm] = useState({
-    contract_id: 'template_ikn',
-    project_name: 'Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara',
-    contract_ref: 'SP-068/PND900000/2024-S0',
-    contract_date: '25 April 2024',
-    amendment_level: 'Amendemen II',
-    tanggal_amendemen: '',
-    company_name: 'PT Pertamina Patra Niaga',
-    company_office: 'Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta',
-    company_rep_name: 'Riki Madyanto',
-    company_rep_title: 'Sr. Manager Opt. & Maint. Kalimantan',
-    contractor_name: 'PT PGAS Solution',
-    contractor_office: 'Jakarta Pusat dan berkantor pusat di Jakarta',
-    contractor_rep_name: 'Heru Indriatno',
-    contractor_rep_title: 'Direktur Teknik dan Pengembangan',
-    nilai_pekerjaan_baru: 28642900000,
-    tanggal_sp3mk: '14 Maret 2024',
-    nomor_sp3mk: 'SP3MK-007/PND900000/2024-S0',
-    durasi_bulan_pemeliharaan: 6,
-    tanggal_berlaku_amendemen: '04 September 2025',
-    mpp_hari: 839,
-    mpl_hari: 749,
-    mpa_hari: 90,
-    mpl_tanggal: '01 April 2026',
-    mpa_tanggal: '30 Juni 2026',
-    durasi_kontrak_hari: 180,
-    tanggal_akhir_kontrak: '25 Juni 2027',
-    lingkup_pekerjaan: '2. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR adalah Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B-I AMENDEMEN II.',
-    tambahan_pekerjaan: '3. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR Pengadaan 1 (Satu) Unit Pompa PMK Kap. 3000 GPM di IT Balikpapan dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B KONTRAK dengan penambahan terdapat dalam Lampiran B-I AMENDEMEN II.',
-    dasar_dokumen_text: [
-      'Surat KONTRAKTOR kepada PERUSAHAAN No.10150.S/DPPU-IKN/PGAS/XI/2025 tanggal 21 November 2025 perihal Revisi Penawaran Harga dan Waktu pada Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara;',
-      'Notulen Rapat No.NR-794/PND95C000/2025-S5 tanggal 13 Oktober 2025 perihal War Room dan Pembahasan Pengajuan Amendemen Pekerjaan Pembangunan DPPU Ibu Kota Nusantara (IKN) Penajam Paser Utara;',
-      'Notulen Rapat No.NR-950/PND95C000/2025-S5 tanggal 18 November 2025 perihal Pembahasan Pengajuan Amendemen Pekerjaan Pembangunan DPPU Ibu Kota Nusantara (IKN) Penajam Paser Utara;',
-      'Berita Acara Klarifikasi dan Negosiasi Amendemen Waktu dan Biaya No.951/PND95C000/2025-S5 tanggal 02 Desember 2025.',
-    ].join('\n'),
-  })
+  const [form, setForm] = useSessionState(PAGE, 'form', DEFAULT_FORM)
 
   const setField = (key, val) => setForm(f => ({ ...f, [key]: val }))
 
@@ -94,7 +114,7 @@ export default function AmandemenPage() {
     } finally {
       setLoadingContracts(false)
     }
-  }, [selectedContractId])
+  }, [selectedContractId, setSelectedContractId])
 
   // 2. Load context when a contract is selected
   const loadContractContext = useCallback(async (contractId) => {
@@ -141,7 +161,7 @@ export default function AmandemenPage() {
     } finally {
       setLoadingContext(false)
     }
-  }, [])
+  }, [setForm])
 
   // 3. Load history
   const loadHistory = useCallback(async () => {
@@ -178,6 +198,8 @@ export default function AmandemenPage() {
     setError(null)
     setResult(null)
     setGenerating(true)
+    setPendingDismissed(true)
+    writeSession(PAGE, 'pending', Date.now())
 
     try {
       const dasarList = form.dasar_dokumen_text
@@ -218,11 +240,15 @@ export default function AmandemenPage() {
       }
 
       const res = await amendmentService.generate(payload)
-      setResult(res)
+      removeSession(PAGE, 'pending')
+      // Halaman sudah ditinggalkan: jangan setState, simpan hasil agar tampil saat kembali.
+      if (mountedRef.current) setResult(res)
+      else writeSession(PAGE, 'result', res)
     } catch (err) {
-      setError(getErrorMessage(err, 'Gagal menyusun dokumen amandemen kontrak.'))
+      removeSession(PAGE, 'pending')
+      if (mountedRef.current) setError(getErrorMessage(err, 'Gagal menyusun dokumen amandemen kontrak.'))
     } finally {
-      setGenerating(false)
+      if (mountedRef.current) setGenerating(false)
     }
   }
 
@@ -261,6 +287,13 @@ export default function AmandemenPage() {
           <History size={15} /> Riwayat Dokumen
         </button>
       </div>
+
+      {pendingSince > 0 && !pendingDismissed && !result && (
+        <div className="result-warning" role="status">
+          <AlertCircle size={14} /> Penyusunan amandemen sebelumnya belum selesai saat Anda meninggalkan halaman ini dan tidak dapat
+          dipantau ulang. Periksa tab Riwayat Dokumen beberapa saat lagi; bila tidak muncul, tekan Generate kembali.
+        </div>
+      )}
 
       {error && (
         <div className="form-error">
