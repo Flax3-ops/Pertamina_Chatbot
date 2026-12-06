@@ -1,14 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
-import { Menu } from 'lucide-react'
-import Sidebar from './components/sidebar/Sidebar'
+import Layout from './components/Layout'
 import ChatPage from './pages/ChatPage'
 import TenderPage from './pages/TenderPage'
 import RKSPage from './pages/RKSPage'
 import AmandemenPage from './pages/AmandemenPage'
 import KnowledgeBasePage from './pages/KnowledgeBasePage'
 import { chatService } from './services/api'
-import './App.css'
 
 export default function App() {
   const [threads, setThreads] = useState([])
@@ -16,26 +14,24 @@ export default function App() {
   const [chatKey, setChatKey] = useState(0)
   const [threadsLoading, setThreadsLoading] = useState(false)
   const [threadsError, setThreadsError] = useState(null)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth <= 768
-  )
-  const [isMobile, setIsMobile] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth <= 768
-  )
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem('itec-theme') === 'dark'
+    } catch {
+      return false
+    }
+  })
 
   useEffect(() => {
-    const handleResize = () => {
-      setIsMobile(window.innerWidth <= 768)
+    document.documentElement.classList.toggle('dark', darkMode)
+    try {
+      localStorage.setItem('itec-theme', darkMode ? 'dark' : 'light')
+    } catch {
+      // ignore storage errors
     }
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [])
-
-  const handleCloseMobileSidebar = useCallback(() => {
-    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
-      setSidebarCollapsed(true)
-    }
-  }, [])
+  }, [darkMode])
 
   // Load threads from backend
   const loadThreads = useCallback(async () => {
@@ -44,7 +40,7 @@ export default function App() {
     try {
       const data = await chatService.listThreads()
       setThreads(data.threads ?? [])
-    } catch (err) {
+    } catch {
       setThreadsError('Gagal memuat riwayat percakapan')
       setThreads([])
     } finally {
@@ -52,117 +48,115 @@ export default function App() {
     }
   }, [])
 
-  useEffect(() => { loadThreads() }, [loadThreads])
+  useEffect(() => {
+    loadThreads()
+  }, [loadThreads])
 
   // Trigger fresh new chat session
   const handleNewChat = useCallback(() => {
     setActiveThreadId(null)
-    setChatKey(prev => prev + 1)
+    setChatKey((prev) => prev + 1)
   }, [])
 
   const handleSelectThread = useCallback((id) => {
     setActiveThreadId(id)
   }, [])
 
-  const handleDeleteThread = useCallback(async (id) => {
-    try {
-      await chatService.deleteThread(id)
-      setThreads(prev => prev.filter(t => t.id !== id))
-      if (activeThreadId === id) {
-        setActiveThreadId(null)
-        setChatKey(prev => prev + 1)
+  const handleDeleteThread = useCallback(
+    async (id) => {
+      try {
+        await chatService.deleteThread(id)
+        setThreads((prev) => prev.filter((t) => t.id !== id))
+        if (activeThreadId === id) {
+          setActiveThreadId(null)
+          setChatKey((prev) => prev + 1)
+        }
+      } catch {
+        // ignore delete errors
       }
-    } catch {}
-  }, [activeThreadId])
+    },
+    [activeThreadId]
+  )
 
   const handleRenameThread = useCallback(async (id, title) => {
     try {
       await chatService.renameThread(id, title)
-      setThreads(prev => prev.map(t => t.id === id ? { ...t, title } : t))
-    } catch {}
+      setThreads((prev) => prev.map((t) => (t.id === id ? { ...t, title } : t)))
+    } catch {
+      // ignore rename errors
+    }
   }, [])
 
   // Called by ChatPage or other pages when backend creates a new thread
-  const handleThreadChange = useCallback((newId) => {
-    setActiveThreadId(newId)
-    loadThreads() // refresh the sidebar list
-  }, [loadThreads])
+  const handleThreadChange = useCallback(
+    (newId) => {
+      setActiveThreadId(newId)
+      loadThreads() // refresh the sidebar list
+    },
+    [loadThreads]
+  )
 
   return (
     <BrowserRouter>
-      <div className="app-layout">
-        {isMobile && !sidebarCollapsed && (
-          <div
-            className="sidebar-backdrop"
-            onClick={() => setSidebarCollapsed(true)}
-            aria-hidden="true"
+      <Layout
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        mobileOpen={mobileMenuOpen}
+        onOpenMobile={() => setMobileMenuOpen(true)}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((d) => !d)}
+        threads={threads}
+        activeThreadId={activeThreadId}
+        onSelectThread={handleSelectThread}
+        onNewChat={handleNewChat}
+        onDeleteThread={handleDeleteThread}
+        onRenameThread={handleRenameThread}
+        loading={threadsLoading}
+        error={threadsError}
+      >
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <ChatPage
+                key={`${activeThreadId || 'new'}-${chatKey}`}
+                activeThreadId={activeThreadId}
+                onThreadChange={handleThreadChange}
+              />
+            }
           />
-        )}
-
-        <Sidebar
-          threads={threads}
-          activeThreadId={activeThreadId}
-          onNewChat={handleNewChat}
-          onSelectThread={handleSelectThread}
-          onDeleteThread={handleDeleteThread}
-          onRenameThread={handleRenameThread}
-          loading={threadsLoading}
-          error={threadsError}
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed(c => !c)}
-          onCloseMobile={handleCloseMobileSidebar}
-        />
-
-        <main className="main-content">
-          <div className="mobile-topbar">
-            <button
-              type="button"
-              className="mobile-menu-btn"
-              onClick={() => setSidebarCollapsed(false)}
-              aria-label="Buka menu sidebar"
-              title="Buka menu"
-            >
-              <Menu size={20} />
-            </button>
-            <span className="mobile-topbar-title">ITeC</span>
-          </div>
-
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <ChatPage
-                  key={`${activeThreadId || 'new'}-${chatKey}`}
-                  activeThreadId={activeThreadId}
-                  onThreadChange={handleThreadChange}
-                />
-              }
-            />
-            <Route path="/generate-tender" element={<TenderPage />} />
-            <Route path="/generate-rks" element={<RKSPage />} />
-            <Route
-              path="/generate-amandemen"
-              element={<AmandemenPage onSelectThread={handleSelectThread} />}
-            />
-            <Route path="/knowledge-base" element={<KnowledgeBasePage />} />
-            <Route
-              path="*"
-              element={
-                <div className="not-found-page">
-                  <div className="not-found-code">404</div>
-                  <h1 className="not-found-title">Halaman Tidak Ditemukan (404)</h1>
-                  <p className="not-found-desc">
-                    Halaman yang Anda cari tidak tersedia atau telah dipindahkan.
-                  </p>
-                  <Link to="/" className="not-found-btn">
-                    Kembali ke Beranda
-                  </Link>
+          <Route path="/generate-tender" element={<TenderPage />} />
+          <Route path="/generate-rks" element={<RKSPage />} />
+          <Route
+            path="/generate-amandemen"
+            element={<AmandemenPage onSelectThread={handleSelectThread} />}
+          />
+          <Route path="/knowledge-base" element={<KnowledgeBasePage />} />
+          <Route
+            path="*"
+            element={
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 px-5 py-12 text-center">
+                <div className="text-5xl font-bold tracking-tight text-blue-600 dark:text-sky-400">
+                  404
                 </div>
-              }
-            />
-          </Routes>
-        </main>
-      </div>
+                <h1 className="text-xl font-semibold text-slate-900 dark:text-white">
+                  Halaman Tidak Ditemukan (404)
+                </h1>
+                <p className="max-w-md text-sm text-slate-600 dark:text-slate-400">
+                  Halaman yang Anda cari tidak tersedia atau telah dipindahkan.
+                </p>
+                <Link
+                  to="/"
+                  className="mt-2 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700"
+                >
+                  Kembali ke Beranda
+                </Link>
+              </div>
+            }
+          />
+        </Routes>
+      </Layout>
     </BrowserRouter>
   )
 }

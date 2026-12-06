@@ -1,37 +1,69 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FileText, CheckCircle, Download, ExternalLink, Loader2, Paperclip, Send, X, ArrowRight } from 'lucide-react'
+import {
+  FileText,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Loader2,
+  Paperclip,
+  Send,
+  X,
+  ArrowRight,
+  ChevronDown,
+  RotateCcw,
+  AlertTriangle,
+} from 'lucide-react'
 import { rksComposeService, rksService, resumeJob, isAbortError, getErrorMessage } from '../services/api'
 import { JobProgress, JobError } from '../components/JobStatus'
 import {
-  useSessionState, useJobAbort, loadActiveJob, saveActiveJob, clearActiveJob, clearSessionPage,
+  useSessionState,
+  useJobAbort,
+  loadActiveJob,
+  saveActiveJob,
+  clearActiveJob,
+  clearSessionPage,
 } from '../hooks/useSessionState'
-import './FormPage.css'
 
 // Kunci sessionStorage halaman ini (lihat hooks/useSessionState.js).
 const PAGE = 'rks'
 const NO_FILES = []
-const REVISE_JOB_LOST = 'Server sempat dimulai ulang sehingga proses revisi terhenti. Silakan kirim ulang instruksi revisi.'
+const REVISE_JOB_LOST =
+  'Server sempat dimulai ulang sehingga proses revisi terhenti. Silakan kirim ulang instruksi revisi.'
 
 const CSMS_OPTIONS = ['Tinggi', 'Sedang', 'Rendah']
 const GOLONGAN_OPTIONS = ['Kecil', 'Menengah', 'Besar']
 const MIN_JUDUL = 8
 
-const lines = (text) => String(text || '').split('\n').filter(l => l.trim())
+const lines = (text) =>
+  String(text || '')
+    .split('\n')
+    .filter((l) => l.trim())
 
 /** Teks bab: baris diawali "- " ditampilkan sebagai butir, placeholder [..] disorot agar mudah dilengkapi. */
 function Highlighted({ text }) {
   const parts = String(text).split(/(\[[^\]]+\])/g)
-  return parts.map((p, i) => /^\[[^\]]+\]$/.test(p)
-    ? <mark key={i} style={{ background: 'rgba(250,200,60,0.35)', color: 'inherit', padding: '0 2px', borderRadius: 3 }}>{p}</mark>
-    : <React.Fragment key={i}>{p}</React.Fragment>)
+  return parts.map((p, i) =>
+    /^\[[^\]]+\]$/.test(p) ? (
+      <mark
+        key={i}
+        className="rounded bg-amber-200/75 px-1 py-0.5 text-amber-950 dark:bg-amber-400/25 dark:text-amber-200"
+      >
+        {p}
+      </mark>
+    ) : (
+      <React.Fragment key={i}>{p}</React.Fragment>
+    )
+  )
 }
 
 function TextBlock({ text }) {
   return (
-    <div>
+    <div className="space-y-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
       {lines(text).map((l, i) => (
-        <p key={i} style={{ margin: '0 0 6px', paddingLeft: l.startsWith('- ') ? 16 : 0 }}><Highlighted text={l} /></p>
+        <p key={i} className={l.startsWith('- ') ? 'pl-4' : ''}>
+          <Highlighted text={l} />
+        </p>
       ))}
     </div>
   )
@@ -39,11 +71,27 @@ function TextBlock({ text }) {
 
 function SimpleTable({ headers, rows }) {
   return (
-    <div className="history-table-wrap">
-      <table className="history-table">
-        <thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}><Highlighted text={c} /></td>)}</tr>)}
+    <div className="mt-2.5 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700/70">
+      <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
+        <thead className="border-b border-slate-200 bg-slate-100/80 text-slate-800 dark:border-slate-700/70 dark:bg-slate-800/70 dark:text-slate-200">
+          <tr>
+            {headers.map((h) => (
+              <th key={h} className="px-3 py-2 font-semibold">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-200/70 bg-white dark:divide-slate-700/60 dark:bg-slate-900/40">
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {r.map((c, j) => (
+                <td key={j} className="px-3 py-2 align-top">
+                  <Highlighted text={c} />
+                </td>
+              ))}
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
@@ -52,44 +100,106 @@ function SimpleTable({ headers, rows }) {
 
 function Section({ title, children, open }) {
   return (
-    <details open={open} style={{ marginBottom: 10 }}>
-      <summary style={{ cursor: 'pointer', fontWeight: 600, padding: '6px 0' }}>{title}</summary>
-      <div style={{ padding: '6px 0 6px 4px' }}>{children}</div>
+    <details
+      open={open}
+      className="group rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700/70 dark:bg-slate-900/50"
+    >
+      <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-slate-900 dark:text-slate-100">
+        <span>{title}</span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180 dark:text-slate-500" />
+      </summary>
+      <div className="mt-3 space-y-2.5 text-sm text-slate-600 dark:text-slate-300">{children}</div>
     </details>
   )
 }
 
 /** B7: isi RKS per bab, dapat ditinjau tanpa LibreOffice/PDF. */
 function ChapterPreview({ content }) {
-  if (!content) return <p className="field-hint">Isi per bab tidak tersedia untuk dokumen ini.</p>
+  if (!content) {
+    return (
+      <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">
+        Isi per bab tidak tersedia untuk dokumen ini.
+      </p>
+    )
+  }
   const cover = content.cover || {}
   return (
-    <div>
+    <div className="mt-4 space-y-3">
       <Section title="1. Cover, KBUP, dan KBLI" open>
-        <p><strong>RENCANA KERJA DAN SYARAT</strong><br />{cover.judul}<br />Nomor RKS: <Highlighted text={cover.nomor_rks || ''} /></p>
-        <SimpleTable headers={['KBUP', 'Deskripsi']} rows={(cover.kbup || []).map(x => [x.kode, x.deskripsi])} />
-        <SimpleTable headers={['KBLI', 'Deskripsi']} rows={(cover.kbli || []).map(x => [x.kode, x.deskripsi])} />
-        {cover.perlu_dicek && <p className="field-hint">KBUP dan KBLI adalah usulan otomatis dan perlu dicek.</p>}
+        <div className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
+          <p className="font-bold text-slate-900 dark:text-slate-100">RENCANA KERJA DAN SYARAT</p>
+          {cover.judul && <p className="font-medium text-slate-800 dark:text-slate-200">{cover.judul}</p>}
+          <p>
+            <strong className="text-slate-900 dark:text-slate-100">Nomor RKS:</strong>{' '}
+            <Highlighted text={cover.nomor_rks || ''} />
+          </p>
+        </div>
+        <SimpleTable
+          headers={['KBUP', 'Deskripsi']}
+          rows={(cover.kbup || []).map((x) => [x.kode, x.deskripsi])}
+        />
+        <SimpleTable
+          headers={['KBLI', 'Deskripsi']}
+          rows={(cover.kbli || []).map((x) => [x.kode, x.deskripsi])}
+        />
+        {cover.perlu_dicek && (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            KBUP dan KBLI adalah usulan otomatis dan perlu dicek.
+          </p>
+        )}
       </Section>
+
       <Section title={`2. Tabel Ketentuan (${(content.ketentuan || []).length} butir)`}>
-        <SimpleTable headers={['No', 'Ketentuan', 'Uraian']} rows={(content.ketentuan || []).map(x => [String(x.no), x.label, x.isi])} />
+        <SimpleTable
+          headers={['No', 'Ketentuan', 'Uraian']}
+          rows={(content.ketentuan || []).map((x) => [String(x.no), x.label, x.isi])}
+        />
       </Section>
+
       <Section title="3. Persyaratan Kualifikasi Khusus">
-        <SimpleTable headers={['No', 'Kriteria', 'Persyaratan', 'Dokumen']}
-          rows={(content.kualifikasi || []).map(x => [String(x.no), x.kriteria, x.persyaratan, x.dokumen])} />
+        <SimpleTable
+          headers={['No', 'Kriteria', 'Persyaratan', 'Dokumen']}
+          rows={(content.kualifikasi || []).map((x) => [
+            String(x.no),
+            x.kriteria,
+            x.persyaratan,
+            x.dokumen,
+          ])}
+        />
       </Section>
+
       <Section title="4. Persyaratan Evaluasi Teknis (bobot total 100)">
-        <SimpleTable headers={['No', 'Kriteria', 'Parameter', 'Dokumen', 'Bobot']}
-          rows={(content.evaluasi || []).map(x => [String(x.no), x.kriteria, x.parameter, x.dokumen, String(x.bobot)])} />
+        <SimpleTable
+          headers={['No', 'Kriteria', 'Parameter', 'Dokumen', 'Bobot']}
+          rows={(content.evaluasi || []).map((x) => [
+            String(x.no),
+            x.kriteria,
+            x.parameter,
+            x.dokumen,
+            String(x.bobot),
+          ])}
+        />
       </Section>
+
       <Section title="Lampiran I. Penjelasan Proyek">
-        {(content.lampiran_i || []).map(s => (
-          <div key={s.nomor}><h4 style={{ margin: '8px 0 4px' }}>{s.nomor} {s.judul}</h4><TextBlock text={s.isi} /></div>
+        {(content.lampiran_i || []).map((s) => (
+          <div key={s.nomor}>
+            <h4 className="mt-2 mb-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
+              {s.nomor} {s.judul}
+            </h4>
+            <TextBlock text={s.isi} />
+          </div>
         ))}
       </Section>
+
       <Section title="Lampiran II. Lingkup Pekerjaan">
-        {(content.lampiran_ii?.subbab || []).map(s => (
-          <div key={s.nomor}><h4 style={{ margin: '8px 0 4px' }}>{s.nomor} {s.judul}</h4><TextBlock text={s.isi} /></div>
+        {(content.lampiran_ii?.subbab || []).map((s) => (
+          <div key={s.nomor}>
+            <h4 className="mt-2 mb-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
+              {s.nomor} {s.judul}
+            </h4>
+            <TextBlock text={s.isi} />
+          </div>
         ))}
       </Section>
     </div>
@@ -100,6 +210,7 @@ export default function RKSPage() {
   const navigate = useNavigate()
   const fileInput = useRef(null)
   const beginJob = useJobAbort()
+
   // Form dan hasil tersimpan di sessionStorage; loading/error/progres sengaja tidak.
   const [judul, setJudul] = useSessionState(PAGE, 'judul', '')
   const [csms, setCsms] = useSessionState(PAGE, 'csms', '')
@@ -118,8 +229,12 @@ export default function RKSPage() {
 
   // B5: tombol lanjut aktif hanya bila 3 field wajib lengkap.
   const formComplete = useMemo(
-    () => judul.trim().length >= MIN_JUDUL && CSMS_OPTIONS.includes(csms) && GOLONGAN_OPTIONS.includes(golongan),
-    [judul, csms, golongan])
+    () =>
+      judul.trim().length >= MIN_JUDUL &&
+      CSMS_OPTIONS.includes(csms) &&
+      GOLONGAN_OPTIONS.includes(golongan),
+    [judul, csms, golongan]
+  )
 
   // fn menerima opts {signal, onProgress, onJobId}: startFn baru (compose/revise) atau resumeJob.
   // Job aktif dicatat di sessionStorage begitu id diterima, dihapus saat selesai/gagal/job hilang.
@@ -127,12 +242,18 @@ export default function RKSPage() {
   const run = async (action, fn) => {
     const ac = beginJob()
     const live = () => !ac.signal.aborted
-    setError(null); setCanRetry(false); setJobInfo(null); setLoading(true); setLastAction(action)
+    setError(null)
+    setCanRetry(false)
+    setJobInfo(null)
+    setLoading(true)
+    setLastAction(action)
     try {
       const data = await fn({
         signal: ac.signal,
-        onProgress: info => { if (live()) setJobInfo(info) },
-        onJobId: id => saveActiveJob(PAGE, { id, action }),
+        onProgress: (info) => {
+          if (live()) setJobInfo(info)
+        },
+        onJobId: (id) => saveActiveJob(PAGE, { id, action }),
       })
       if (!live()) return null
       clearActiveJob(PAGE)
@@ -145,7 +266,10 @@ export default function RKSPage() {
       if (err?.code === 'rks_missing') setStale(true)
       else setCanRetry(true)
     } finally {
-      if (live()) { setLoading(false); setJobInfo(null) }
+      if (live()) {
+        setLoading(false)
+        setJobInfo(null)
+      }
     }
     return null
   }
@@ -153,7 +277,10 @@ export default function RKSPage() {
   const applyResult = (action, data) => {
     setResult(data)
     if (action === 'revise') setInstruksi('')
-    else { setStale(false); setTab('bab') }
+    else {
+      setStale(false)
+      setTab('bab')
+    }
   }
 
   // Kembali ke halaman saat ada job berjalan: lanjutkan pantau, lalu terapkan hasil seperti alur normal.
@@ -162,50 +289,69 @@ export default function RKSPage() {
     if (!job) return
     const action = job.action === 'revise' ? 'revise' : 'compose'
     // Ditunda satu microtask: setState tidak dipanggil sinkron di badan effect.
-    queueMicrotask(() => run(action, opts => resumeJob(job.id, {
-      ...opts,
-      startedAt: job.startedAt,
-      ...(action === 'revise' ? { jobLostMessage: REVISE_JOB_LOST } : {}),
-    })).then(data => { if (data) applyResult(action, data) }))
+    queueMicrotask(() =>
+      run(action, (opts) =>
+        resumeJob(job.id, {
+          ...opts,
+          startedAt: job.startedAt,
+          ...(action === 'revise' ? { jobLostMessage: REVISE_JOB_LOST } : {}),
+        })
+      ).then((data) => {
+        if (data) applyResult(action, data)
+      })
+    )
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCompose = async (e) => {
     e?.preventDefault?.()
     if (!formComplete || loading) return
-    setResult(null); setStale(false)
+    setResult(null)
+    setStale(false)
     const body = new FormData()
     body.append('judul', judul.trim())
     body.append('kualifikasi_csms', csms)
     body.append('golongan_usaha', golongan)
-    files.forEach(f => body.append('files', f))
-    const data = await run('compose', opts => rksComposeService.compose(body, opts))
+    files.forEach((f) => body.append('files', f))
+    const data = await run('compose', (opts) => rksComposeService.compose(body, opts))
     if (data) applyResult('compose', data)
   }
 
   const handleRevise = async (e) => {
     e?.preventDefault?.()
     if (!result || !instruksi.trim() || loading) return
-    const data = await run('revise', opts => rksComposeService.revise(result.artifact_id, instruksi.trim(), opts))
+    const data = await run('revise', (opts) =>
+      rksComposeService.revise(result.artifact_id, instruksi.trim(), opts)
+    )
     if (data) applyResult('revise', data)
   }
 
   const updateFiles = (next) => {
     setFiles(next)
-    setFileMeta(next.length ? next.map(f => ({ name: f.name, size: f.size })) : NO_FILES)
+    setFileMeta(next.length ? next.map((f) => ({ name: f.name, size: f.size })) : NO_FILES)
   }
 
   const addFiles = (list) => {
     const incoming = Array.from(list || [])
-    updateFiles([...files, ...incoming.filter(f => !files.some(p => p.name === f.name && p.size === f.size))])
+    updateFiles([
+      ...files,
+      ...incoming.filter((f) => !files.some((p) => p.name === f.name && p.size === f.size)),
+    ])
     if (fileInput.current) fileInput.current.value = ''
   }
 
   // "Susun RKS Lain": bersihkan juga semua state tersimpan halaman ini.
   const resetAll = () => {
     clearSessionPage(PAGE)
-    setResult(null); setInstruksi(''); setError(null); setStale(false)
-    setJudul(''); setCsms(''); setGolongan(''); setTab('bab')
-    setFiles([]); setFileMeta(NO_FILES)
+    setResult(null)
+    setInstruksi('')
+    setError(null)
+    setStale(false)
+    setJudul('')
+    setCsms('')
+    setGolongan('')
+    setTab('bab')
+    setFiles([])
+    setFileMeta(NO_FILES)
   }
 
   const needReselect = files.length === 0 && fileMeta.length > 0
@@ -214,167 +360,410 @@ export default function RKSPage() {
   const history = result?.riwayat || []
 
   return (
-    <div className="form-page">
-      <div className="form-page-header">
-        <div className="page-icon-wrap"><FileText size={22} /></div>
-        <div>
-          <h1 className="form-page-title">Generate Dokumen RKS</h1>
-          <p className="form-page-subtitle">
-            Isi 3 data wajib, sistem menyusun RKS lengkap per bab (ketentuan, kualifikasi, evaluasi teknis, dan lampiran aspek teknis)
-          </p>
+    <div className="mx-auto w-full max-w-4xl px-4 pt-6 pb-20 sm:px-6 lg:pt-8">
+      {/* Blue Hero Page Header */}
+      <div className="hero-blue-banner relative mb-6 overflow-hidden rounded-2xl p-5 text-white sm:p-6">
+        <div className="hero-grid-overlay pointer-events-none absolute inset-0 opacity-50" />
+        <div className="relative z-10 flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white ring-1 ring-white/25 backdrop-blur-xs">
+            <FileText className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+              Generate Dokumen RKS
+            </h1>
+            <p className="mt-1 text-sm text-blue-100">
+              Isi 3 data wajib, sistem menyusun RKS lengkap per bab (ketentuan, kualifikasi,
+              evaluasi teknis, dan lampiran aspek teknis)
+            </p>
+          </div>
         </div>
       </div>
 
-      <JobError message={error}
-        onRetry={canRetry ? () => (lastAction === 'revise' ? handleRevise() : handleCompose()) : null}
-        disabled={loading} />
+      <JobError
+        message={error}
+        onRetry={
+          canRetry ? () => (lastAction === 'revise' ? handleRevise() : handleCompose()) : null
+        }
+        disabled={loading}
+      />
       <JobProgress info={loading ? jobInfo : null} />
 
       {!result && (
-        <form className="form-card" onSubmit={handleCompose}>
-          <div className="field-group">
-            <label className="field-label">Judul Pengadaan *</label>
-            <input className="field-input" value={judul} onChange={e => setJudul(e.target.value)}
-              placeholder="cth. Pengadaan Jasa Perbaikan Tangki Timbun Kapasitas 5.000 KL" maxLength={300} />
-            <span className="field-hint">Jenis pengadaan (barang/jasa/gabungan) ditentukan otomatis dari judul.</span>
+        <form onSubmit={handleCompose} className="surface-card space-y-5 p-5 sm:p-6">
+          <div>
+            <label
+              htmlFor="rks-judul"
+              className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200"
+            >
+              Judul Pengadaan <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
+            <input
+              id="rks-judul"
+              name="judul"
+              type="text"
+              value={judul}
+              onChange={(e) => setJudul(e.target.value)}
+              placeholder="cth. Pengadaan Jasa Perbaikan Tangki Timbun Kapasitas 5.000 KL"
+              maxLength={300}
+              required
+              className="input-field"
+            />
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              Jenis pengadaan (barang/jasa/gabungan) ditentukan otomatis dari judul.
+            </p>
           </div>
 
-          <div className="form-grid">
-            <div className="field-group">
-              <label className="field-label">Kualifikasi CSMS *</label>
-              <select className="field-input" value={csms} onChange={e => setCsms(e.target.value)}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="rks-csms"
+                className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200"
+              >
+                Kualifikasi CSMS <span className="text-rose-600 dark:text-rose-400">*</span>
+              </label>
+              <select
+                id="rks-csms"
+                name="kualifikasi_csms"
+                value={csms}
+                onChange={(e) => setCsms(e.target.value)}
+                required
+                className="input-field"
+              >
                 <option value="">Pilih kualifikasi CSMS</option>
-                {CSMS_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+                {CSMS_OPTIONS.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
               </select>
             </div>
-            <div className="field-group">
-              <label className="field-label">Golongan Usaha *</label>
-              <select className="field-input" value={golongan} onChange={e => setGolongan(e.target.value)}>
+
+            <div>
+              <label
+                htmlFor="rks-golongan"
+                className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200"
+              >
+                Golongan Usaha <span className="text-rose-600 dark:text-rose-400">*</span>
+              </label>
+              <select
+                id="rks-golongan"
+                name="golongan_usaha"
+                value={golongan}
+                onChange={(e) => setGolongan(e.target.value)}
+                required
+                className="input-field"
+              >
                 <option value="">Pilih golongan usaha</option>
-                {GOLONGAN_OPTIONS.map(o => <option key={o} value={o}>{o}</option>)}
+                {GOLONGAN_OPTIONS.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
-          <div className="field-group">
-            <label className="field-label">Dokumen Pendukung (Opsional)</label>
-            <input ref={fileInput} type="file" multiple style={{ display: 'none' }}
-              accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt" onChange={e => addFiles(e.target.files)} />
-            <button type="button" className="secondary-btn" onClick={() => fileInput.current?.click()}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, width: 'fit-content' }}>
-              <Paperclip size={14} /> Tambah file
+          <div>
+            <label
+              htmlFor="rks-files"
+              className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200"
+            >
+              Dokumen Pendukung (Opsional)
+            </label>
+            <input
+              ref={fileInput}
+              id="rks-files"
+              name="dokumen_pendukung"
+              type="file"
+              multiple
+              accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"
+              onChange={(e) => addFiles(e.target.files)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <Paperclip className="h-4 w-4 text-blue-600 dark:text-sky-400" />
+              Tambah file
             </button>
+
             {files.length > 0 && (
-              <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0' }}>
-                {files.map(f => (
-                  <li key={f.name + f.size} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0' }}>
-                    <span style={{ flex: 1 }}>{f.name}</span>
-                    <button type="button" aria-label={`Hapus ${f.name}`} className="secondary-btn"
-                      style={{ padding: '2px 6px' }} onClick={() => updateFiles(files.filter(x => x !== f))}>
-                      <X size={12} />
+              <ul className="mt-3 space-y-1.5">
+                {files.map((f) => (
+                  <li
+                    key={`${f.name}-${f.size}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200"
+                  >
+                    <span className="truncate">{f.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Hapus ${f.name}`}
+                      onClick={() => updateFiles(files.filter((x) => x !== f))}
+                      className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/20 dark:hover:text-rose-300"
+                    >
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   </li>
                 ))}
               </ul>
             )}
+
             {needReselect && (
-              <p className="field-hint" role="status">
-                Dokumen pendukung yang Anda pilih sebelumnya ({fileMeta.map(m => m.name).join(', ')}) tidak tersimpan
-                setelah pindah halaman. Pilih ulang file bila ingin dipakai sebagai referensi.
+              <p
+                role="status"
+                className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+              >
+                Dokumen pendukung yang Anda pilih sebelumnya (
+                {fileMeta.map((m) => m.name).join(', ')}) tidak tersimpan setelah pindah halaman.
+                Pilih ulang file bila ingin dipakai sebagai referensi.
               </p>
             )}
-            <span className="field-hint">
-              RKS mirip atau form evaluasi teknis dipakai sebagai referensi isi (PDF, DOCX, XLSX, CSV, TXT). Boleh lebih dari satu file.
-            </span>
+
+            <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              RKS mirip atau form evaluasi teknis dipakai sebagai referensi isi (PDF, DOCX, XLSX,
+              CSV, TXT). Boleh lebih dari satu file.
+            </p>
           </div>
 
-          <button type="submit" className="primary-btn" disabled={!formComplete || loading}>
-            {loading
-              ? <><Loader2 size={15} className="spin" /> Menyusun RKS…</>
-              : <>Susun RKS <ArrowRight size={15} /></>}
-          </button>
-          {!formComplete && (
-            <span className="field-hint">Lengkapi judul (minimal {MIN_JUDUL} karakter), kualifikasi CSMS, dan golongan usaha.</span>
-          )}
+          <div className="pt-2">
+            <button
+              type="submit"
+              disabled={!formComplete || loading}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition-all hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none disabled:ring-1 disabled:ring-slate-200 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 dark:disabled:ring-slate-700"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Menyusun RKS…
+                </>
+              ) : (
+                <>
+                  Susun RKS
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </button>
+
+            {!formComplete && (
+              <p className="mt-2 text-center text-xs text-slate-500 dark:text-slate-400">
+                Lengkapi judul (minimal {MIN_JUDUL} karakter), kualifikasi CSMS, dan golongan usaha.
+              </p>
+            )}
+          </div>
         </form>
       )}
 
       {result && result.artifact_id && (
-        <div className="form-card">
-          <div className="result-icon"><CheckCircle size={36} /></div>
-          <h2 className="result-title">RKS Tersusun (versi {result.versi || 1})</h2>
-          <p className="result-filename">{paket?.judul || result.request_query}</p>
-          {paket && (
-            <p className="result-message">
-              Jenis pengadaan: <strong>{paket.jenis_pengadaan}</strong> (otomatis dari judul) · CSMS: {paket.kualifikasi_csms} · Golongan usaha: {paket.golongan_usaha}
+        <div className="surface-card space-y-6 p-5 sm:p-6">
+          <div className="flex flex-col items-center text-center">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:ring-emerald-500/30">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              RKS Tersusun (versi {result.versi || 1})
+            </h2>
+            <p className="mt-1 text-sm font-semibold text-blue-600 dark:text-sky-400">
+              {paket?.judul || result.request_query}
             </p>
-          )}
+            {paket && (
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300">
+                  {paket.jenis_pengadaan} (otomatis dari judul)
+                </span>
+                <span>
+                  CSMS:{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">
+                    {paket.kualifikasi_csms}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
+                  Golongan usaha:{' '}
+                  <strong className="text-slate-700 dark:text-slate-200">
+                    {paket.golongan_usaha}
+                  </strong>
+                </span>
+              </div>
+            )}
+          </div>
+
           {stale && (
-            <p className="result-warning" style={{ textAlign: 'left' }}>
-              RKS versi ini tidak tersedia lagi di server, sehingga tidak dapat direvisi atau dilanjutkan ke dokumen tender.
-              Tampilan di bawah hanya salinan di browser ini; unduh DOCX yang sudah ada atau susun ulang.
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <p>
+                RKS versi ini tidak tersedia lagi di server, sehingga tidak dapat direvisi atau
+                dilanjutkan ke dokumen tender. Tampilan di bawah hanya salinan di browser ini; unduh
+                DOCX yang sudah ada atau susun ulang.
+              </p>
+            </div>
+          )}
+
+          {result.message && (
+            <p className="text-center text-sm text-slate-600 dark:text-slate-300">
+              {result.message}
             </p>
           )}
-          {result.message && <p className="result-message">{result.message}</p>}
+
           {(result.issues || []).length > 0 && (
-            <ul className="result-warning" style={{ textAlign: 'left' }}>
-              {result.issues.map((i, k) => <li key={k}>{i.message}</li>)}
+            <ul className="space-y-1 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-left text-xs text-amber-800 list-disc pl-8 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              {result.issues.map((i, k) => (
+                <li key={k}>{i.message}</li>
+              ))}
             </ul>
           )}
 
-          <div className="result-actions">
-            <a href={rksService.downloadDocxUrl(result.artifact_id)}
-               download={`RKS-${result.artifact_id.slice(0, 8)}.docx`} className="primary-btn">
-              <Download size={15} /> Unduh DOCX
+          <div className="flex flex-wrap items-center justify-center gap-2.5">
+            <a
+              href={rksService.downloadDocxUrl(result.artifact_id)}
+              download={`RKS-${result.artifact_id.slice(0, 8)}.docx`}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
+            >
+              <Download className="h-4 w-4" />
+              Unduh DOCX
             </a>
-            <button type="button" className="primary-btn" disabled={stale}
-              onClick={() => navigate(`/generate-tender?rks=${encodeURIComponent(result.artifact_id)}`)}>
-              Generate Dokumen Tender &amp; Rancangan Kontrak <ArrowRight size={15} />
+            <button
+              type="button"
+              disabled={stale}
+              onClick={() =>
+                navigate(`/generate-tender?rks=${encodeURIComponent(result.artifact_id)}`)
+              }
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
+            >
+              Generate Dokumen Tender &amp; Rancangan Kontrak
+              <ArrowRight className="h-4 w-4" />
             </button>
-            <button type="button" className="secondary-btn" disabled={loading}
-              onClick={resetAll}>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={resetAll}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <RotateCcw className="h-4 w-4" />
               Susun RKS Lain
             </button>
           </div>
 
-          <div className="tabs-header" style={{ marginTop: 18 }}>
-            <button type="button" className={`tab-btn ${tab === 'bab' ? 'active' : ''}`} onClick={() => setTab('bab')}>Isi per bab</button>
-            <button type="button" className={`tab-btn ${tab === 'pdf' ? 'active' : ''}`} onClick={() => setTab('pdf')}>Pratinjau PDF</button>
-          </div>
-          {tab === 'bab' && <ChapterPreview content={result.content} />}
-          {tab === 'pdf' && (result.preview?.available
-            ? (
-              <div>
-                <iframe title="Pratinjau RKS" src={rksService.downloadPdfUrl(result.artifact_id)}
-                  style={{ width: '100%', height: 720, border: '1px solid rgba(128,128,128,0.35)', borderRadius: 8 }} />
-                <a href={rksService.downloadPdfUrl(result.artifact_id)} target="_blank" rel="noreferrer" className="secondary-btn">
-                  <ExternalLink size={15} /> Buka PDF di tab baru
-                </a>
-              </div>)
-            : <p className="field-hint">{result.preview?.message || 'Pratinjau PDF belum tersedia.'} Gunakan tab Isi per bab untuk meninjau.</p>)}
-
-          <h3 className="form-section-title" style={{ marginTop: 20 }}>Revisi lewat chat</h3>
-          {history.length > 1 && (
-            <ul style={{ margin: '0 0 10px', paddingLeft: 18 }}>
-              {history.map(h => (
-                <li key={h.artifact_id}>
-                  Versi {h.versi}: {h.instruksi ? `"${h.instruksi}"` : 'penyusunan awal'}
-                  {h.bagian_diubah && h.instruksi ? ` (bagian diubah: ${h.bagian_diubah.join(', ')})` : ''}
-                </li>
+          <div>
+            <div className="flex gap-1 border-b border-slate-200 dark:border-slate-700/70">
+              {[
+                { id: 'bab', label: 'Isi per bab' },
+                { id: 'pdf', label: 'Pratinjau PDF' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={[
+                    'border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors',
+                    tab === t.id
+                      ? 'border-blue-600 text-blue-600 dark:border-sky-400 dark:text-sky-400'
+                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+                  ].join(' ')}
+                >
+                  {t.label}
+                </button>
               ))}
-            </ul>
-          )}
-          {result.content && !stale ? (
-            <form onSubmit={handleRevise} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-              <textarea className="field-input field-textarea" rows={2} style={{ flex: 1 }} value={instruksi}
-                onChange={e => setInstruksi(e.target.value)}
-                placeholder={'cth. ganti pengawas pekerjaannya menjadi Kepala Terminal / perjelas subbab II.3'} />
-              <button type="submit" className="primary-btn" disabled={!instruksi.trim() || loading}>
-                {loading && lastAction === 'revise' ? <Loader2 size={15} className="spin" /> : <Send size={15} />} Kirim
-              </button>
-            </form>
-          ) : <p className="field-hint">{stale ? 'Revisi tidak tersedia karena RKS ini sudah tidak ada di server.' : 'Dokumen ini dibuat dengan alur lama dan tidak dapat direvisi per bab.'}</p>}
-          <span className="field-hint">Hanya bagian yang Anda sebut (butir, bab, atau subbab) yang diubah; hasilnya disimpan sebagai versi baru.</span>
+            </div>
+
+            {tab === 'bab' && <ChapterPreview content={result.content} />}
+
+            {tab === 'pdf' &&
+              (result.preview?.available ? (
+                <div className="mt-4 space-y-3">
+                  <iframe
+                    title="Pratinjau RKS"
+                    src={rksService.downloadPdfUrl(result.artifact_id)}
+                    className="h-[720px] w-full rounded-xl border border-slate-200 bg-white dark:border-slate-700"
+                  />
+                  <a
+                    href={rksService.downloadPdfUrl(result.artifact_id)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    Buka PDF di tab baru
+                  </a>
+                </div>
+              ) : (
+                <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
+                  {result.preview?.message || 'Pratinjau PDF belum tersedia.'} Gunakan tab{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">Isi per bab</strong> untuk
+                  meninjau.
+                </div>
+              ))}
+          </div>
+
+          <div className="border-t border-slate-200 pt-5 dark:border-slate-700/70">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Revisi lewat chat
+            </h3>
+
+            {history.length > 1 && (
+              <ul className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-300">
+                {history.map((h) => (
+                  <li key={h.artifact_id || h.versi}>
+                    <span className="font-semibold text-blue-600 dark:text-sky-400">
+                      Versi {h.versi}:
+                    </span>{' '}
+                    {h.instruksi ? `"${h.instruksi}"` : 'penyusunan awal'}
+                    {h.bagian_diubah && h.instruksi
+                      ? ` (bagian diubah: ${h.bagian_diubah.join(', ')})`
+                      : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {result.content && !stale ? (
+              <form
+                onSubmit={handleRevise}
+                className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-start"
+              >
+                <label htmlFor="rks-revisi" className="sr-only">
+                  Instruksi revisi RKS
+                </label>
+                <textarea
+                  id="rks-revisi"
+                  name="instruksi_revisi"
+                  rows={2}
+                  value={instruksi}
+                  onChange={(e) => setInstruksi(e.target.value)}
+                  placeholder="cth. ganti pengawas pekerjaannya menjadi Kepala Terminal / perjelas subbab II.3"
+                  className="input-field flex-1"
+                />
+                <button
+                  type="submit"
+                  disabled={!instruksi.trim() || loading}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
+                >
+                  {loading && lastAction === 'revise' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  Kirim
+                </button>
+              </form>
+            ) : (
+              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                {stale
+                  ? 'Revisi tidak tersedia karena RKS ini sudah tidak ada di server.'
+                  : 'Dokumen ini dibuat dengan alur lama dan tidak dapat direvisi per bab.'}
+              </p>
+            )}
+
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Hanya bagian yang Anda sebut (butir, bab, atau subbab) yang diubah; hasilnya disimpan
+              sebagai versi baru.
+            </p>
+          </div>
         </div>
       )}
     </div>

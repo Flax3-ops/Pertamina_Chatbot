@@ -5,7 +5,7 @@ import {
   FileText,
   ClipboardList,
   AlertCircle,
-  CheckCircle,
+  CheckCircle2,
   Download,
   Loader2,
   FolderOpen,
@@ -15,17 +15,25 @@ import {
   Plus,
   RotateCcw,
   Eye,
+  ArrowRight,
+  ArrowLeft,
+  ChevronDown,
 } from 'lucide-react'
 import { jobService, tenderPackageService, resumeJob, isAbortError, getErrorMessage } from '../services/api'
 import { JobProgress, JobError } from '../components/JobStatus'
 import {
-  useSessionState, useJobAbort, readSession, writeSession, loadActiveJob, saveActiveJob,
-  clearActiveJob, clearSessionPage,
+  useSessionState,
+  useJobAbort,
+  readSession,
+  writeSession,
+  loadActiveJob,
+  saveActiveJob,
+  clearActiveJob,
+  clearSessionPage,
 } from '../hooks/useSessionState'
-import './FormPage.css'
-import './TenderPage.css'
 
 const RKS_ID_PATTERN = /^[0-9a-f]{32}$/
+const STEPS = ['Info & DP3', 'Periksa Data', 'Unduh Hasil']
 
 // Kunci sessionStorage halaman ini (lihat hooks/useSessionState.js). Konstanta di bawah menjadi
 // nilai awal sehingga state "kosong" tidak ditulis ke storage.
@@ -34,28 +42,29 @@ const EMPTY_INFO = { judul: '', csms: '', golongan: '' }
 const NO_LIST = []
 const NO_OBJ = {}
 
-function FieldGroup({ label, children, hint, status }) {
+function FieldGroup({ label, children, hint, status, className = '' }) {
   // status: entri field_status dari extract-context (tidak ditemukan / dihitung / ditemukan + sumber)
   const missing = status?.status === 'tidak ditemukan'
   const computed = status?.status === 'dihitung'
   return (
-    <div className="field-group">
-      <label className="field-label">{label}</label>
+    <div className={`flex flex-col gap-1.5 ${className}`}>
+      <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">{label}</label>
       {children}
-      {hint && <span className="field-hint">{hint}</span>}
+      {hint && <span className="text-xs text-slate-500 dark:text-slate-400">{hint}</span>}
       {missing && (
-        <span className="field-hint tender-missing">
+        <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
           Tidak ditemukan di dokumen, mohon isi manual.
         </span>
       )}
       {computed && (
-        <span className="field-hint tender-computed">
+        <span className="text-xs font-medium text-blue-600 dark:text-sky-400">
           Dihitung otomatis dari {status.source?.filename}; mohon periksa.
         </span>
       )}
       {status?.status === 'ditemukan' && status.source?.filename && (
-        <span className="field-hint">
-          Sumber: {status.source.filename}{status.source.location ? ` (${status.source.location})` : ''}
+        <span className="text-xs text-slate-500 dark:text-slate-400">
+          Sumber: {status.source.filename}
+          {status.source.location ? ` (${status.source.location})` : ''}
         </span>
       )}
     </div>
@@ -135,38 +144,47 @@ export default function TenderPage() {
 
   // State sementara (tidak disimpan): proses berjalan, error, progres.
   const [extracting, setExtracting] = useState(() => boot.job?.action === 'extract')
-  const [generating, setGenerating] = useState(() => boot.job?.action === 'tender' || (boot.job?.action === 'contract' && Boolean(boot.job?.tender)))
+  const [generating, setGenerating] = useState(
+    () => boot.job?.action === 'tender' || (boot.job?.action === 'contract' && Boolean(boot.job?.tender))
+  )
   const [error, setError] = useState(null)
   const [retryAction, setRetryAction] = useState(null)
   const [jobInfo, setJobInfo] = useState(null)
   const [result, setResult] = useSessionState(PAGE, 'result', null) // {tender, contract, contractError}
 
   const [form, setForm] = useSessionState(PAGE, 'form', emptyForm)
-  const setField = (key, val) => setForm(f => ({ ...f, [key]: val }))
+  const setField = (key, val) => setForm((f) => ({ ...f, [key]: val }))
 
   // C1a/C2a: dari halaman RKS (?rks=<id>) isi info dari paket RKS.
   useEffect(() => {
     if (!rksId || rksId === boot.skipFetchFor) return undefined
     writeSession(PAGE, 'owner', rksId)
     let cancelled = false
-    tenderPackageService.rksInfo(rksId)
-      .then(p => {
+    tenderPackageService
+      .rksInfo(rksId)
+      .then((p) => {
         if (cancelled) return
         setInfo({ judul: p.judul || '', csms: p.kualifikasi_csms || '', golongan: p.golongan_usaha || '' })
         setPaketMeta({ sumber: p.sumber, tidak_ditemukan: p.tidak_ditemukan || [] })
         if (p.sumber === 'fallback') {
           setRksNotice('RKS ini dibuat sebelum data paket tersedia; info dibaca dari dokumen RKS dan perlu diperiksa.')
         }
-        setForm(f => ({ ...f, rks_artifact_id: rksId }))
+        setForm((f) => ({ ...f, rks_artifact_id: rksId }))
       })
-      .catch(e => {
+      .catch((e) => {
         if (cancelled) return
-        setRksNotice(e?.response?.status === 404
-          ? 'RKS ini tidak tersedia lagi di server (mungkin server dimulai ulang). Isi judul pengadaan secara manual atau susun ulang RKS.'
-          : getErrorMessage(e, 'RKS tidak ditemukan.') + ' Isi judul pengadaan secara manual.')
+        setRksNotice(
+          e?.response?.status === 404
+            ? 'RKS ini tidak tersedia lagi di server (mungkin server dimulai ulang). Isi judul pengadaan secara manual atau susun ulang RKS.'
+            : getErrorMessage(e, 'RKS tidak ditemukan.') + ' Isi judul pengadaan secara manual.'
+        )
       })
-      .finally(() => { if (!cancelled) setRksLoading(false) })
-    return () => { cancelled = true }
+      .finally(() => {
+        if (!cancelled) setRksLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [rksId, rksParam]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const infoMissing = (key, value) => Boolean(paketMeta?.tidak_ditemukan?.includes(key)) && !value
@@ -182,10 +200,15 @@ export default function TenderPage() {
     const live = () => !ac.signal.aborted
     const mk = (action, { prefix = '', extra = {} } = {}) => ({
       signal: ac.signal,
-      onProgress: i => { if (live()) setJobInfo(prefix ? { ...i, message: `${prefix}${i.message}` } : i) },
-      onJobId: id => saveActiveJob(PAGE, { id, action, ...extra }),
+      onProgress: (i) => {
+        if (live()) setJobInfo(prefix ? { ...i, message: `${prefix}${i.message}` } : i)
+      },
+      onJobId: (id) => saveActiveJob(PAGE, { id, action, ...extra }),
     })
-    setError(null); setRetryAction(null); setJobInfo(null); setBusy(true)
+    setError(null)
+    setRetryAction(null)
+    setJobInfo(null)
+    setBusy(true)
     try {
       await body(mk, live)
       if (live()) clearActiveJob(PAGE)
@@ -195,7 +218,10 @@ export default function TenderPage() {
       setError(getErrorMessage(e, errorFallback))
       if (retry) setRetryAction(() => retry)
     } finally {
-      if (live()) { setBusy(false); setJobInfo(null) }
+      if (live()) {
+        setBusy(false)
+        setJobInfo(null)
+      }
     }
   }
 
@@ -211,15 +237,16 @@ export default function TenderPage() {
     setLingkup(data.lingkup_pekerjaan || null)
     setLingkupTeks(data.lingkup_pekerjaan?.teks || '')
 
-    const extraLines = extraInfo.filter(r => r.label.trim() && r.value.trim())
-      .map(r => `${r.label.trim()}: ${r.value.trim()}`)
+    const extraLines = extraInfo
+      .filter((r) => r.label.trim() && r.value.trim())
+      .map((r) => `${r.label.trim()}: ${r.value.trim()}`)
     const infoBlock = extraLines.length ? `--- INFORMASI TAMBAHAN PAKET ---\n${extraLines.join('\n')}` : ''
     const head = [baseText, infoBlock].filter(Boolean).join('\n\n')
     setContextHead(head)
     const combined = dp3Text.trim() ? `${head}\n\n--- DOKUMEN PENDUKUNG (DP3) ---\n${dp3Text.trim()}` : head
 
     // Info yang divalidasi pengguna menang atas hasil ekstraksi; selebihnya terisi dari dokumen.
-    setForm(f => ({
+    setForm((f) => ({
       ...f,
       nama_pengadaan: info.judul.trim() || data.nama_pengadaan || f.nama_pengadaan,
       resiko_csms: info.csms || data.resiko_csms || f.resiko_csms,
@@ -234,21 +261,24 @@ export default function TenderPage() {
       context_summary: combined || f.context_summary,
       boq_items: data.boq_items?.length ? data.boq_items : f.boq_items,
       officials: data.officials || f.officials,
-      rks_artifact_id: data.rks_artifact_id || (rksId || f.rks_artifact_id),
+      rks_artifact_id: data.rks_artifact_id || rksId || f.rks_artifact_id,
     }))
     setStep(2)
   }
 
-  const handleExtract = () => runFlow(setExtracting, 'Gagal mengekstrak konteks dari dokumen.', handleExtract, async (mk) => {
-    const fd = new FormData()
-    if (rksId) fd.append('rks_artifact_id', rksId)
-    dp3Files.forEach(f => fd.append('dp3_files', f))
-    applyExtract(await jobService.extractContext(fd, mk('extract')))
-  })
+  const handleExtract = () =>
+    runFlow(setExtracting, 'Gagal mengekstrak konteks dari dokumen.', handleExtract, async (mk) => {
+      const fd = new FormData()
+      if (rksId) fd.append('rks_artifact_id', rksId)
+      dp3Files.forEach((f) => fd.append('dp3_files', f))
+      applyExtract(await jobService.extractContext(fd, mk('extract')))
+    })
 
   const rebuildContext = (dp3Part) => {
-    const combined = dp3Part.trim() ? `${contextHead}\n\n--- DOKUMEN PENDUKUNG (DP3) ---\n${dp3Part.trim()}` : contextHead
-    setForm(f => ({ ...f, context_summary: combined }))
+    const combined = dp3Part.trim()
+      ? `${contextHead}\n\n--- DOKUMEN PENDUKUNG (DP3) ---\n${dp3Part.trim()}`
+      : contextHead
+    setForm((f) => ({ ...f, context_summary: combined }))
   }
 
   const handleEditDp3Summary = (newVal) => {
@@ -286,8 +316,12 @@ export default function TenderPage() {
     boq_items: form.boq_items,
     rks_artifact_id: form.rks_artifact_id,
     // Teks paket RKS diambil server dari artifact (persis); hanya teks hasil ekstraksi/ketikan yang dikirim.
-    lingkup_teks: lingkupFromPaket ? null : (lingkupTeks.trim() ? lingkupTeks : null),
-    lingkup_sumber: lingkupFromPaket ? 'paket RKS' : (lingkup?.sumber && lingkupTeks === lingkup.teks ? lingkup.sumber : 'input pengguna'),
+    lingkup_teks: lingkupFromPaket ? null : lingkupTeks.trim() ? lingkupTeks : null,
+    lingkup_sumber: lingkupFromPaket
+      ? 'paket RKS'
+      : lingkup?.sumber && lingkupTeks === lingkup.teks
+        ? lingkup.sumber
+        : 'input pengguna',
     tender_filename: tenderFilename || '',
   })
 
@@ -303,39 +337,43 @@ export default function TenderPage() {
       setResult({ tender: tenderResult, contract, contractError: null })
     } catch (e) {
       if (isAbortError(e) || !live()) throw e
-      setResult({ tender: tenderResult, contract: null,
-                  contractError: getErrorMessage(e, 'Gagal membuat Rancangan Kontrak.') })
+      setResult({
+        tender: tenderResult,
+        contract: null,
+        contractError: getErrorMessage(e, 'Gagal membuat Rancangan Kontrak.'),
+      })
     }
   }
 
   // resume: {id, action: 'tender'|'contract', startedAt, tender?} dari job aktif tersimpan.
-  const generateFlow = (resume) => runFlow(setGenerating, 'Gagal menghasilkan Dokumen Tender.', handleGenerate, async (mk, live) => {
-    let tender
-    let contractResume = null
-    if (resume?.action === 'contract') {
-      tender = resume.tender
-      contractResume = resume
-    } else {
-      const tenderOpts = mk('tender', { prefix: '1/2 Dokumen Tender: ' })
-      if (resume) {
-        tender = await resumeJob(resume.id, { ...tenderOpts, startedAt: resume.startedAt })
+  const generateFlow = (resume) =>
+    runFlow(setGenerating, 'Gagal menghasilkan Dokumen Tender.', handleGenerate, async (mk, live) => {
+      let tender
+      let contractResume = null
+      if (resume?.action === 'contract') {
+        tender = resume.tender
+        contractResume = resume
       } else {
-        const payload = {
-          ...form,
-          prime_cost: toNumber(form.prime_cost),
-          total_dengan_kr: toNumber(form.total_dengan_kr),
-          tkdn_minimal: toNumber(form.tkdn_minimal) || 0,
-          jangka_waktu_hari: toInt(form.jangka_waktu_hari),
-          separate_contract: true,
+        const tenderOpts = mk('tender', { prefix: '1/2 Dokumen Tender: ' })
+        if (resume) {
+          tender = await resumeJob(resume.id, { ...tenderOpts, startedAt: resume.startedAt })
+        } else {
+          const payload = {
+            ...form,
+            prime_cost: toNumber(form.prime_cost),
+            total_dengan_kr: toNumber(form.total_dengan_kr),
+            tkdn_minimal: toNumber(form.tkdn_minimal) || 0,
+            jangka_waktu_hari: toInt(form.jangka_waktu_hari),
+            separate_contract: true,
+          }
+          delete payload.mpa_hari
+          tender = await jobService.generateTender(payload, tenderOpts)
         }
-        delete payload.mpa_hari
-        tender = await jobService.generateTender(payload, tenderOpts)
       }
-    }
-    if (!live()) return
-    await runContract(tender, mk, live, contractResume)
-    if (live()) setStep(3)
-  })
+      if (!live()) return
+      await runContract(tender, mk, live, contractResume)
+      if (live()) setStep(3)
+    })
 
   const handleGenerate = (e) => {
     e?.preventDefault?.()
@@ -344,8 +382,9 @@ export default function TenderPage() {
 
   const handleRetryContract = async () => {
     const tender = result?.tender
-    await runFlow(setGenerating, 'Gagal membuat Rancangan Kontrak.', null,
-      (mk, live) => runContract(tender, mk, live, null))
+    await runFlow(setGenerating, 'Gagal membuat Rancangan Kontrak.', null, (mk, live) =>
+      runContract(tender, mk, live, null)
+    )
   }
 
   // Kembali ke halaman saat ada job berjalan: lanjutkan pantau, lalu terapkan hasil seperti alur normal.
@@ -354,9 +393,11 @@ export default function TenderPage() {
     if (!job) return
     if (job.action === 'extract') {
       // File DP3 tidak tersimpan: bila gagal, pengguna menekan "Lanjut" lagi (tanpa tombol Coba lagi).
-      queueMicrotask(() => runFlow(setExtracting, 'Gagal mengekstrak konteks dari dokumen.', null, async (mk) => {
-        applyExtract(await resumeJob(job.id, { ...mk('extract'), startedAt: job.startedAt }))
-      }))
+      queueMicrotask(() =>
+        runFlow(setExtracting, 'Gagal mengekstrak konteks dari dokumen.', null, async (mk) => {
+          applyExtract(await resumeJob(job.id, { ...mk('extract'), startedAt: job.startedAt }))
+        })
+      )
     } else if (job.action === 'tender' || (job.action === 'contract' && job.tender)) {
       queueMicrotask(() => generateFlow(job))
     } else {
@@ -372,19 +413,31 @@ export default function TenderPage() {
     setResult(null)
     setError(null)
     setRetryAction(null)
-    setDp3Files([]); setDp3Meta(NO_LIST)
+    setDp3Files([])
+    setDp3Meta(NO_LIST)
     setExtraInfo(NO_LIST)
-    setDp3Summary(''); setSavedDp3Summary(''); setContextHead('')
-    setDp3FilesProcessed(NO_LIST); setDp3FilesSkipped(NO_LIST)
-    setFieldStatus(NO_OBJ); setLingkup(null); setLingkupTeks(''); setExtractIssues(NO_LIST)
-    setForm({ ...emptyForm, rks_artifact_id: rksId || null, nama_pengadaan: info.judul,
-              resiko_csms: info.csms, golongan_usaha: info.golongan })
+    setDp3Summary('')
+    setSavedDp3Summary('')
+    setContextHead('')
+    setDp3FilesProcessed(NO_LIST)
+    setDp3FilesSkipped(NO_LIST)
+    setFieldStatus(NO_OBJ)
+    setLingkup(null)
+    setLingkupTeks('')
+    setExtractIssues(NO_LIST)
+    setForm({
+      ...emptyForm,
+      rks_artifact_id: rksId || null,
+      nama_pengadaan: info.judul,
+      resiko_csms: info.csms,
+      golongan_usaha: info.golongan,
+    })
   }
 
   const changeDp3Files = (next) => {
     const files = typeof next === 'function' ? next(dp3Files) : next
     setDp3Files(files)
-    setDp3Meta(files.length ? files.map(f => ({ name: f.name, size: f.size })) : NO_LIST)
+    setDp3Meta(files.length ? files.map((f) => ({ name: f.name, size: f.size })) : NO_LIST)
   }
   const needReselectDp3 = dp3Files.length === 0 && dp3Meta.length > 0
 
@@ -392,31 +445,69 @@ export default function TenderPage() {
   const canExtract = info.judul.trim().length > 0 && !busy && !rksLoading
 
   return (
-    <div className="form-page">
-      <div className="form-page-header">
-        <div className="page-icon-wrap">
-          <ClipboardList size={22} />
-        </div>
-        <div>
-          <h1 className="form-page-title">Generate Dokumen Tender &amp; Rancangan Kontrak</h1>
-          <p className="form-page-subtitle">
-            Periksa info pengadaan, unggah Dokumen Pendukung (DP3), lalu unduh Dokumen Tender dan Rancangan Kontrak
-            sebagai dua berkas terpisah
-          </p>
+    <div className="mx-auto w-full max-w-4xl px-4 pt-6 pb-20 sm:px-6 lg:pt-8">
+      {/* Blue Hero Page Header */}
+      <div className="hero-blue-banner relative mb-6 overflow-hidden rounded-2xl p-5 text-white sm:p-6">
+        <div className="hero-grid-overlay pointer-events-none absolute inset-0 opacity-50" />
+        <div className="relative z-10 flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white ring-1 ring-white/25 backdrop-blur-xs">
+            <ClipboardList className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+              Generate Dokumen Tender &amp; Rancangan Kontrak
+            </h1>
+            <p className="mt-1 text-sm text-blue-100">
+              Periksa info pengadaan, unggah Dokumen Pendukung (DP3), lalu unduh Dokumen Tender dan
+              Rancangan Kontrak sebagai dua berkas terpisah.
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* Steps indicator */}
-      <div className="steps-indicator">
-        {['Info & DP3', 'Periksa Data', 'Unduh Hasil'].map((s, i) => (
-          <React.Fragment key={i}>
-            <div className={`step-dot ${step > i + 1 ? 'done' : step === i + 1 ? 'active' : ''}`}>
-              {step > i + 1 ? <CheckCircle size={14} /> : <span>{i + 1}</span>}
-              <span className="step-label">{s}</span>
-            </div>
-            {i < 2 && <div className={`step-line ${step > i + 1 ? 'done' : ''}`} />}
-          </React.Fragment>
-        ))}
+      {/* Stepper */}
+      <div className="surface-card mb-6 flex items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
+        {STEPS.map((label, idx) => {
+          const num = idx + 1
+          const isDone = step > num
+          const isActive = step === num
+          return (
+            <React.Fragment key={label}>
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={[
+                    'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold transition-colors',
+                    isDone
+                      ? 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-500/40'
+                      : isActive
+                        ? 'bg-blue-600 text-white shadow-xs shadow-blue-600/30'
+                        : 'bg-slate-100 text-slate-400 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:ring-slate-700',
+                  ].join(' ')}
+                >
+                  {isDone ? <CheckCircle2 className="h-4 w-4" /> : num}
+                </div>
+                <span
+                  className={`hidden text-xs font-semibold sm:inline ${
+                    isActive
+                      ? 'text-slate-900 dark:text-white'
+                      : isDone
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  {label}
+                </span>
+              </div>
+              {idx < STEPS.length - 1 && (
+                <div
+                  className={`h-px flex-1 ${
+                    isDone ? 'bg-emerald-400 dark:bg-emerald-500/50' : 'bg-slate-200 dark:bg-slate-700'
+                  }`}
+                />
+              )}
+            </React.Fragment>
+          )
+        })}
       </div>
 
       <JobError message={error} onRetry={retryAction ? () => retryAction() : null} disabled={busy} />
@@ -424,40 +515,89 @@ export default function TenderPage() {
 
       {/* Step 1: info paket + DP3 */}
       {step === 1 && (
-        <div className="form-card">
-          <div className="tender-section">
-            <h2 className="tender-section-title">Info Pengadaan</h2>
-            <p className="field-hint">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (canExtract) handleExtract()
+          }}
+          className="surface-card space-y-6 p-5 sm:p-6"
+        >
+          <div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">Info Pengadaan</h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {rksId
                 ? 'Terisi dari RKS yang baru dibuat. Periksa dan koreksi bila perlu.'
                 : 'Isi judul pengadaan. Data lain dibaca dari dokumen DP3.'}
             </p>
-            {rksLoading && <p className="field-hint"><Loader2 size={13} className="spin" /> Mengambil data RKS…</p>}
+
+            {rksLoading && (
+              <p className="mt-2.5 inline-flex items-center gap-2 text-xs font-medium text-blue-600 dark:text-sky-400">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Mengambil data RKS…
+              </p>
+            )}
+
             {(rksNotice || (rksParam && !rksId)) && (
-              <div className="result-warning">
-                <AlertCircle size={14} /> {rksNotice || 'Tautan RKS tidak valid; isi judul pengadaan secara manual.'}
+              <div
+                role="alert"
+                className="mt-3 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{rksNotice || 'Tautan RKS tidak valid; isi judul pengadaan secara manual.'}</span>
               </div>
             )}
-            <div className="form-grid">
-              <FieldGroup label="Judul Pengadaan *"
-                          hint={infoMissing('judul', info.judul) ? 'Judul tidak ditemukan di RKS, mohon isi manual.' : null}>
-                <input className="field-input" value={info.judul}
-                       onChange={e => setInfo(i => ({ ...i, judul: e.target.value }))} required />
+
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <FieldGroup
+                label={
+                  <>
+                    Judul Pengadaan <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </>
+                }
+                hint={infoMissing('judul', info.judul) ? 'Judul tidak ditemukan di RKS, mohon isi manual.' : null}
+                className="sm:col-span-2"
+              >
+                <input
+                  id="tender-judul"
+                  name="judul_pengadaan"
+                  type="text"
+                  value={info.judul}
+                  onChange={(e) => setInfo((i) => ({ ...i, judul: e.target.value }))}
+                  placeholder="cth. Pengadaan Jasa Perbaikan Tangki Timbun Kapasitas 5.000 KL"
+                  required
+                  className="input-field"
+                />
               </FieldGroup>
-              <FieldGroup label="Kualifikasi CSMS"
-                          hint={infoMissing('kualifikasi_csms', info.csms) ? 'Tidak ditemukan di RKS, mohon pilih manual.' : null}>
-                <select className="field-input" value={info.csms}
-                        onChange={e => setInfo(i => ({ ...i, csms: e.target.value }))}>
+
+              <FieldGroup
+                label="Kualifikasi CSMS"
+                hint={infoMissing('kualifikasi_csms', info.csms) ? 'Tidak ditemukan di RKS, mohon pilih manual.' : null}
+              >
+                <select
+                  id="tender-csms"
+                  name="kualifikasi_csms"
+                  value={info.csms}
+                  onChange={(e) => setInfo((i) => ({ ...i, csms: e.target.value }))}
+                  className="input-field"
+                >
                   <option value="">— Pilih —</option>
                   <option value="Tinggi">Tinggi</option>
                   <option value="Sedang">Sedang</option>
                   <option value="Rendah">Rendah</option>
                 </select>
               </FieldGroup>
-              <FieldGroup label="Golongan Usaha"
-                          hint={infoMissing('golongan_usaha', info.golongan) ? 'Tidak ditemukan di RKS, mohon pilih manual.' : null}>
-                <select className="field-input" value={info.golongan}
-                        onChange={e => setInfo(i => ({ ...i, golongan: e.target.value }))}>
+
+              <FieldGroup
+                label="Golongan Usaha"
+                hint={infoMissing('golongan_usaha', info.golongan) ? 'Tidak ditemukan di RKS, mohon pilih manual.' : null}
+              >
+                <select
+                  id="tender-golongan"
+                  name="golongan_usaha"
+                  value={info.golongan}
+                  onChange={(e) => setInfo((i) => ({ ...i, golongan: e.target.value }))}
+                  className="input-field"
+                >
                   <option value="">— Pilih —</option>
                   <option value="Kecil">Kecil</option>
                   <option value="Menengah">Menengah</option>
@@ -465,85 +605,168 @@ export default function TenderPage() {
                 </select>
               </FieldGroup>
             </div>
-            {extraInfo.map((row, idx) => (
-              <div className="tender-extra-row" key={idx}>
-                <input className="field-input" placeholder="Nama info" value={row.label}
-                       onChange={e => setExtraInfo(rows => rows.map((r, i) => i === idx ? { ...r, label: e.target.value } : r))} />
-                <input className="field-input" placeholder="Isi" value={row.value}
-                       onChange={e => setExtraInfo(rows => rows.map((r, i) => i === idx ? { ...r, value: e.target.value } : r))} />
-                <button type="button" className="dp3-chip-remove" title="Hapus info ini"
-                        onClick={() => setExtraInfo(rows => rows.filter((_, i) => i !== idx))}>
-                  <X size={14} />
-                </button>
+
+            {extraInfo.length > 0 && (
+              <div className="mt-4 space-y-2.5">
+                {extraInfo.map((row, idx) => (
+                  <div key={idx} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <input
+                      id={`extra-label-${idx}`}
+                      name={`extra_label_${idx}`}
+                      aria-label={`Nama info tambahan ${idx + 1}`}
+                      type="text"
+                      placeholder="Nama info (cth. Lokasi Kerja)"
+                      value={row.label}
+                      onChange={(e) =>
+                        setExtraInfo((rows) =>
+                          rows.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r))
+                        )
+                      }
+                      className="input-field sm:w-1/3"
+                    />
+                    <input
+                      id={`extra-val-${idx}`}
+                      name={`extra_val_${idx}`}
+                      aria-label={`Isi info tambahan ${idx + 1}`}
+                      type="text"
+                      placeholder="Isi"
+                      value={row.value}
+                      onChange={(e) =>
+                        setExtraInfo((rows) =>
+                          rows.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r))
+                        )
+                      }
+                      className="input-field flex-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setExtraInfo((rows) => rows.filter((_, i) => i !== idx))}
+                      title="Hapus info ini"
+                      aria-label="Hapus baris info"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-400 dark:hover:border-rose-500/40 dark:hover:bg-rose-500/10 dark:hover:text-rose-400"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
               </div>
-            ))}
-            <button type="button" className="dp3-pick-btn secondary tender-add-info"
-                    onClick={() => setExtraInfo(rows => [...rows, { label: '', value: '' }])}>
-              <Plus size={14} /> Tambah info
+            )}
+
+            <button
+              type="button"
+              onClick={() => setExtraInfo((rows) => [...rows, { label: '', value: '' }])}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:bg-slate-800 dark:hover:text-white"
+            >
+              <Plus className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
+              Tambah info
             </button>
           </div>
 
-          <Dp3DropZone files={dp3Files} onChange={changeDp3Files} />
-          {needReselectDp3 && (
-            <p className="field-hint" role="status">
-              Dokumen DP3 yang Anda pilih sebelumnya ({dp3Meta.map(m => m.name).join(', ')}) tidak tersimpan
-              setelah pindah halaman. Pilih ulang file DP3 bila ingin diekstrak lagi; hasil ekstraksi yang sudah ada tetap tersimpan.
-            </p>
-          )}
+          <div className="border-t border-slate-100 pt-5 dark:border-slate-800">
+            <Dp3DropZone files={dp3Files} onChange={changeDp3Files} />
+            {needReselectDp3 && (
+              <p
+                className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+                role="status"
+              >
+                Dokumen DP3 yang Anda pilih sebelumnya ({dp3Meta.map((m) => m.name).join(', ')}) tidak tersimpan
+                setelah pindah halaman. Pilih ulang file DP3 bila ingin diekstrak lagi; hasil ekstraksi yang sudah ada
+                tetap tersimpan.
+              </p>
+            )}
+          </div>
 
-          <button className="primary-btn" onClick={handleExtract} disabled={!canExtract}>
-            {extracting ? <><Loader2 size={15} className="spin" /> Mengekstrak Konteks…</> : 'Lanjut →'}
-          </button>
-          {dp3Files.length === 0 && (
-            <span className="field-hint">Tanpa DP3, data HPS, jangka waktu, dan lainnya harus diisi manual.</span>
-          )}
-        </div>
+          <div className="pt-1">
+            <button
+              type="submit"
+              disabled={!canExtract}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition-all hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none disabled:ring-1 disabled:ring-slate-200 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 dark:disabled:ring-slate-700"
+            >
+              {extracting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Mengekstrak Konteks…
+                </>
+              ) : (
+                <>
+                  Lanjut ke Pemeriksaan Data
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </button>
+            {dp3Files.length === 0 && (
+              <p className="mt-2 text-center text-xs text-slate-500 dark:text-slate-400">
+                Tanpa DP3, data HPS, jangka waktu, dan lainnya harus diisi manual.
+              </p>
+            )}
+          </div>
+        </form>
       )}
 
       {/* Step 2: Form */}
       {step === 2 && (
-        <form className="form-card" onSubmit={handleGenerate}>
+        <form onSubmit={handleGenerate} className="surface-card space-y-6 p-5 sm:p-6">
           {extractIssues.length > 0 && (
-            <details className="tender-issues">
-              <summary>{extractIssues.length} catatan dari pembacaan dokumen</summary>
-              <ul>{extractIssues.map((m, i) => <li key={i}>{m}</li>)}</ul>
+            <details className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <summary className="flex cursor-pointer list-none items-center justify-between font-semibold">
+                <span className="flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  {extractIssues.length} catatan dari pembacaan dokumen
+                </span>
+                <ChevronDown className="h-4 w-4 opacity-70" />
+              </summary>
+              <ul className="mt-2.5 list-disc space-y-1 pl-5 text-xs leading-relaxed">
+                {extractIssues.map((m, i) => (
+                  <li key={i}>{m}</li>
+                ))}
+              </ul>
             </details>
           )}
 
           {/* DP3 Summary Accordion Card */}
           {dp3Summary ? (
-            <details className="dp3-summary-card" open>
-              <summary className="dp3-summary-header">
-                <div className="dp3-summary-title">
-                  <FolderOpen size={18} className="dp3-icon" />
+            <details
+              open
+              className="rounded-2xl border border-blue-200/80 bg-blue-50/40 dark:border-blue-500/25 dark:bg-blue-500/5"
+            >
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+                <div className="flex items-center gap-2.5 text-sm font-bold text-slate-900 dark:text-white">
+                  <FolderOpen className="h-4 w-4 shrink-0 text-blue-600 dark:text-sky-400" />
                   <span>
                     Dokumen Pendukung (DP3) Terintegrasi ({dp3FilesProcessed.length || 'Berkas'} dokumen)
                   </span>
                 </div>
                 <button
                   type="button"
-                  className="dp3-dismiss-btn"
                   onClick={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
                     handleRemoveDp3()
                   }}
                   title="Hapus konteks DP3 dari Dokumen Tender"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-500/30 dark:bg-slate-900/70 dark:text-rose-400 dark:hover:bg-rose-500/15"
                 >
-                  <Trash2 size={13} /> Hapus Konteks DP3
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Hapus Konteks DP3
                 </button>
               </summary>
 
-              <div className="dp3-summary-content">
+              <div className="space-y-4 border-t border-blue-200/70 px-4 py-4 sm:px-5 dark:border-blue-500/20">
                 {dp3FilesProcessed.length > 0 && (
-                  <div className="dp3-files-list">
-                    <span className="dp3-sublabel">Berkas terbaca:</span>
-                    <div className="dp3-badge-list">
+                  <div>
+                    <span className="mb-2 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                      Berkas terbaca:
+                    </span>
+                    <div className="flex flex-wrap gap-2">
                       {dp3FilesProcessed.map((file, idx) => (
-                        <span key={idx} className="dp3-file-badge" title={file.snippet || file.filename}>
-                          <FileText size={12} />
-                          <span className="dp3-badge-name">{file.filename}</span>
-                          <span className="dp3-badge-size">({file.size_kb} KB)</span>
+                        <span
+                          key={idx}
+                          title={file.snippet || file.filename}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-white px-2.5 py-1 text-xs font-medium text-blue-700 dark:border-blue-500/30 dark:bg-slate-900/70 dark:text-sky-300"
+                        >
+                          <FileText className="h-3.5 w-3.5 shrink-0" />
+                          <span className="max-w-[220px] truncate">{file.filename}</span>
+                          <span className="text-slate-400 dark:text-slate-500">({file.size_kb} KB)</span>
                         </span>
                       ))}
                     </div>
@@ -551,151 +774,336 @@ export default function TenderPage() {
                 )}
 
                 {dp3FilesSkipped?.length > 0 && (
-                  <div className="dp3-skipped-box">
-                    <span className="dp3-skipped-title">{dp3FilesSkipped.length} berkas dilewati:</span>
-                    <ul className="dp3-skipped-list">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                    <span className="font-semibold">{dp3FilesSkipped.length} berkas dilewati:</span>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
                       {dp3FilesSkipped.map((s, idx) => (
-                        <li key={idx}><strong>{s.filename}</strong>: {s.reason}</li>
+                        <li key={idx}>
+                          <strong>{s.filename}</strong>: {s.reason}
+                        </li>
                       ))}
                     </ul>
                   </div>
                 )}
 
-                <div className="dp3-extracted-text">
-                  <label className="field-label">Poin Kunci Dokumen Pendukung (DP3) yang Ditemukan AI:</label>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Poin Kunci Dokumen Pendukung (DP3) yang Ditemukan AI:
+                  </label>
                   <textarea
-                    className="field-input field-textarea dp3-textarea"
+                    className="input-field font-mono text-xs leading-relaxed"
                     value={dp3Summary}
                     onChange={(e) => handleEditDp3Summary(e.target.value)}
                     rows={6}
                     placeholder="Poin-poin spesifikasi teknis, kualifikasi, atau HSSE dari dokumen DP3..."
                   />
-                  <small className="field-hint">
-                    Poin ini otomatis dimasukkan ke dalam Lampiran 2A (Kriteria Evaluasi Teknis) dan Pasal 2 (Lingkup Pekerjaan). Anda dapat mengedit teks di atas sesuai kebutuhan.
-                  </small>
+                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    Poin ini otomatis dimasukkan ke dalam Lampiran 2A (Kriteria Evaluasi Teknis) dan Pasal 2
+                    (Lingkup Pekerjaan). Anda dapat mengedit teks di atas sesuai kebutuhan.
+                  </p>
                 </div>
               </div>
             </details>
           ) : savedDp3Summary ? (
-            <div className="dp3-dismissed-banner">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
               <span>Konteks DP3 telah dinonaktifkan untuk dokumen tender ini.</span>
-              <button type="button" className="dp3-restore-btn" onClick={handleRestoreDp3}>
-                <RotateCcw size={13} /> Pulihkan Konteks DP3
+              <button
+                type="button"
+                onClick={handleRestoreDp3}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-50 dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-slate-800"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Pulihkan Konteks DP3
               </button>
             </div>
           ) : null}
 
-          <div className="form-grid">
-            <FieldGroup label="Nama Pengadaan *" status={fieldStatus.nama_pengadaan}>
-              <input className="field-input" value={form.nama_pengadaan} onChange={e => setField('nama_pengadaan', e.target.value)} required />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FieldGroup
+              label={
+                <>
+                  Nama Pengadaan <span className="text-rose-600 dark:text-rose-400">*</span>
+                </>
+              }
+              status={fieldStatus.nama_pengadaan}
+              className="sm:col-span-2"
+            >
+              <input
+                className="input-field"
+                value={form.nama_pengadaan}
+                onChange={(e) => setField('nama_pengadaan', e.target.value)}
+                required
+              />
             </FieldGroup>
+
             <FieldGroup label="Nomor Tender">
-              <input className="field-input" value={form.nomor_tender} onChange={e => setField('nomor_tender', e.target.value)} />
+              <input
+                className="input-field"
+                value={form.nomor_tender}
+                onChange={(e) => setField('nomor_tender', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Tanggal Dokumen">
-              <input className="field-input" type="date" value={form.tanggal} onChange={e => setField('tanggal', e.target.value)} />
+              <input
+                className="input-field"
+                type="date"
+                value={form.tanggal}
+                onChange={(e) => setField('tanggal', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Risiko CSMS" status={fieldStatus.resiko_csms}>
-              <select className="field-input" value={form.resiko_csms} onChange={e => setField('resiko_csms', e.target.value)}>
+              <select
+                className="input-field"
+                value={form.resiko_csms}
+                onChange={(e) => setField('resiko_csms', e.target.value)}
+              >
                 <option value="">— Pilih —</option>
                 <option value="Tinggi">Tinggi</option>
                 <option value="Sedang">Sedang</option>
                 <option value="Rendah">Rendah</option>
               </select>
             </FieldGroup>
+
             <FieldGroup label="Golongan Usaha" status={fieldStatus.golongan_usaha}>
-              <select className="field-input" value={form.golongan_usaha} onChange={e => setField('golongan_usaha', e.target.value)}>
+              <select
+                className="input-field"
+                value={form.golongan_usaha}
+                onChange={(e) => setField('golongan_usaha', e.target.value)}
+              >
                 <option value="">— Pilih —</option>
                 <option value="Kecil">Kecil</option>
                 <option value="Menengah">Menengah</option>
                 <option value="Besar">Besar</option>
               </select>
             </FieldGroup>
+
             <FieldGroup label="HPS Prime Cost (Rp)" status={fieldStatus.prime_cost}>
-              <input className="field-input" type="number" value={form.prime_cost} onChange={e => setField('prime_cost', e.target.value)} />
+              <input
+                className="input-field"
+                type="number"
+                value={form.prime_cost}
+                onChange={(e) => setField('prime_cost', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Total HPS dengan KR (Rp)" status={fieldStatus.total_dengan_kr}>
-              <input className="field-input" type="number" value={form.total_dengan_kr} onChange={e => setField('total_dengan_kr', e.target.value)} />
+              <input
+                className="input-field"
+                type="number"
+                value={form.total_dengan_kr}
+                onChange={(e) => setField('total_dengan_kr', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Jangka Waktu Pelaksanaan (hari kalender)" status={fieldStatus.jangka_waktu_hari}>
-              <input className="field-input" type="number" min="0" value={form.jangka_waktu_hari} onChange={e => setField('jangka_waktu_hari', e.target.value)} />
+              <input
+                className="input-field"
+                type="number"
+                min="0"
+                value={form.jangka_waktu_hari}
+                onChange={(e) => setField('jangka_waktu_hari', e.target.value)}
+              />
             </FieldGroup>
-            <FieldGroup label="Masa Pemeliharaan (hari kalender)" hint="Opsional; dikosongkan dengan penanda bila tidak diisi.">
-              <input className="field-input" type="number" min="0" value={form.mpa_hari} onChange={e => setField('mpa_hari', e.target.value)} />
+
+            <FieldGroup
+              label="Masa Pemeliharaan (hari kalender)"
+              hint="Opsional; dikosongkan dengan penanda bila tidak diisi."
+            >
+              <input
+                className="input-field"
+                type="number"
+                min="0"
+                value={form.mpa_hari}
+                onChange={(e) => setField('mpa_hari', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="TKDN Minimal (%)" status={fieldStatus.tkdn_minimal}>
-              <input className="field-input" type="number" min="0" max="100" value={form.tkdn_minimal} onChange={e => setField('tkdn_minimal', e.target.value)} />
+              <input
+                className="input-field"
+                type="number"
+                min="0"
+                max="100"
+                value={form.tkdn_minimal}
+                onChange={(e) => setField('tkdn_minimal', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Metode Pemenuhan" status={fieldStatus.metode_pemenuhan}>
-              <input className="field-input" value={form.metode_pemenuhan} onChange={e => setField('metode_pemenuhan', e.target.value)} placeholder="cth. Tender Terbuka" />
+              <input
+                className="input-field"
+                value={form.metode_pemenuhan}
+                onChange={(e) => setField('metode_pemenuhan', e.target.value)}
+                placeholder="cth. Tender Terbuka"
+              />
             </FieldGroup>
+
             <FieldGroup label="Jenis Kontrak" status={fieldStatus.jenis_kontrak}>
-              <input className="field-input" value={form.jenis_kontrak} onChange={e => setField('jenis_kontrak', e.target.value)} placeholder="cth. Lump Sum" />
+              <input
+                className="input-field"
+                value={form.jenis_kontrak}
+                onChange={(e) => setField('jenis_kontrak', e.target.value)}
+                placeholder="cth. Lump Sum"
+              />
             </FieldGroup>
+
             <FieldGroup label="Pejabat Procurement – Nama">
-              <input className="field-input" value={form.pejabat_procurement_nama} onChange={e => setField('pejabat_procurement_nama', e.target.value)} />
+              <input
+                className="input-field"
+                value={form.pejabat_procurement_nama}
+                onChange={(e) => setField('pejabat_procurement_nama', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Pejabat Procurement – Jabatan">
-              <input className="field-input" value={form.pejabat_procurement_jabatan} onChange={e => setField('pejabat_procurement_jabatan', e.target.value)} />
+              <input
+                className="input-field"
+                value={form.pejabat_procurement_jabatan}
+                onChange={(e) => setField('pejabat_procurement_jabatan', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Pejabat Berwenang">
-              <input className="field-input" value={form.pejabat_berwenang} onChange={e => setField('pejabat_berwenang', e.target.value)} />
+              <input
+                className="input-field"
+                value={form.pejabat_berwenang}
+                onChange={(e) => setField('pejabat_berwenang', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Pengawas Pekerjaan (Direksi Pekerjaan)">
-              <input className="field-input" value={form.pengawas_pekerjaan} onChange={e => setField('pengawas_pekerjaan', e.target.value)} />
+              <input
+                className="input-field"
+                value={form.pengawas_pekerjaan}
+                onChange={(e) => setField('pengawas_pekerjaan', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Tanggal Pre-Bid Meeting">
-              <input className="field-input" type="date" value={form.prebid_tanggal} onChange={e => setField('prebid_tanggal', e.target.value)} />
+              <input
+                className="input-field"
+                type="date"
+                value={form.prebid_tanggal}
+                onChange={(e) => setField('prebid_tanggal', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Waktu Pre-Bid">
-              <input className="field-input" type="time" value={form.prebid_waktu} onChange={e => setField('prebid_waktu', e.target.value)} />
+              <input
+                className="input-field"
+                type="time"
+                value={form.prebid_waktu}
+                onChange={(e) => setField('prebid_waktu', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Tempat Pre-Bid">
-              <input className="field-input" value={form.prebid_tempat} onChange={e => setField('prebid_tempat', e.target.value)} />
+              <input
+                className="input-field"
+                value={form.prebid_tempat}
+                onChange={(e) => setField('prebid_tempat', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Pemasukan Penawaran – Mulai">
-              <input className="field-input" type="datetime-local" value={form.pemasukan_mulai} onChange={e => setField('pemasukan_mulai', e.target.value)} />
+              <input
+                className="input-field"
+                type="datetime-local"
+                value={form.pemasukan_mulai}
+                onChange={(e) => setField('pemasukan_mulai', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Pemasukan Penawaran – Selesai">
-              <input className="field-input" type="datetime-local" value={form.pemasukan_selesai} onChange={e => setField('pemasukan_selesai', e.target.value)} />
+              <input
+                className="input-field"
+                type="datetime-local"
+                value={form.pemasukan_selesai}
+                onChange={(e) => setField('pemasukan_selesai', e.target.value)}
+              />
             </FieldGroup>
+
             <FieldGroup label="Nama File Dokumen Tender" hint="Opsional, tanpa ekstensi .docx">
-              <input className="field-input" value={form.output_filename} onChange={e => setField('output_filename', e.target.value)} placeholder="Dokumen_Tender_ProyekXYZ" />
+              <input
+                className="input-field"
+                value={form.output_filename}
+                onChange={(e) => setField('output_filename', e.target.value)}
+                placeholder="Dokumen_Tender_ProyekXYZ"
+              />
             </FieldGroup>
           </div>
 
           {/* Lingkup pekerjaan untuk Lampiran B Rancangan Kontrak */}
-          <div className="tender-section">
-            <h2 className="tender-section-title">Lingkup Pekerjaan (Lampiran B Rancangan Kontrak)</h2>
+          <div className="border-t border-slate-100 pt-5 dark:border-slate-800">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Lingkup Pekerjaan (Lampiran B Rancangan Kontrak)
+            </h2>
             {lingkupFromPaket ? (
-              <>
-                <p className="field-hint">
-                  Diambil persis dari RKS (sumber: paket RKS, {lingkup.teks.length.toLocaleString('id-ID')} karakter)
-                  dan disalin tanpa perubahan. Untuk mengubahnya, revisi RKS.
+              <div className="mt-2 space-y-2.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Diambil persis dari RKS (sumber: paket RKS, {lingkup.teks.length.toLocaleString('id-ID')} karakter) dan
+                  disalin tanpa perubahan. Untuk mengubahnya, revisi RKS.
                 </p>
-                <details>
-                  <summary>Lihat teks lingkup</summary>
-                  <pre className="tender-scope-pre">{lingkup.teks}</pre>
+                <details className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 dark:border-slate-700 dark:bg-slate-900/50">
+                  <summary className="cursor-pointer text-xs font-semibold text-blue-600 dark:text-sky-400">
+                    Lihat teks lingkup
+                  </summary>
+                  <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                    {lingkup.teks}
+                  </pre>
                 </details>
-              </>
+              </div>
             ) : (
-              <>
-                <p className={`field-hint ${lingkup ? 'tender-computed' : 'tender-missing'}`}>
+              <div className="mt-2 space-y-2">
+                <p
+                  className={`text-xs font-medium ${
+                    lingkup
+                      ? 'text-blue-600 dark:text-sky-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
                   {lingkup
                     ? `Diambil dari ${lingkup.sumber}; periksa terhadap RKS. Teks disalin apa adanya ke Lampiran B.`
                     : 'Lingkup pekerjaan tidak ditemukan. Tempel dari RKS, atau biarkan kosong (Lampiran B diberi penanda).'}
                 </p>
-                <textarea className="field-input field-textarea" rows={8} value={lingkupTeks}
-                          onChange={e => setLingkupTeks(e.target.value)}
-                          placeholder="Teks Lingkup Pekerjaan dari RKS…" />
-              </>
+                <textarea
+                  className="input-field"
+                  rows={8}
+                  value={lingkupTeks}
+                  onChange={(e) => setLingkupTeks(e.target.value)}
+                  placeholder="Teks Lingkup Pekerjaan dari RKS…"
+                />
+              </div>
             )}
           </div>
 
-          <div className="form-actions">
-            <button type="button" className="secondary-btn" onClick={() => setStep(1)}>← Kembali</button>
-            <button type="submit" className="primary-btn" disabled={generating}>
-              {generating ? <><Loader2 size={15} className="spin" /> Membuat Dokumen…</> : 'Generate Dokumen Tender & Rancangan Kontrak'}
+          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-between">
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Kembali
+            </button>
+            <button
+              type="submit"
+              disabled={generating}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition-all hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
+            >
+              {generating ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Membuat Dokumen…
+                </>
+              ) : (
+                <>
+                  Generate Dokumen Tender &amp; Rancangan Kontrak
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
             </button>
           </div>
         </form>
@@ -703,10 +1111,18 @@ export default function TenderPage() {
 
       {/* Step 3: Hasil — dua berkas terpisah */}
       {step === 3 && result && (
-        <div className="form-card result-card">
-          <div className="result-icon"><CheckCircle size={36} /></div>
-          <h2 className="result-title">Dokumen Berhasil Dibuat</h2>
-          <div className="tender-results">
+        <div className="surface-card space-y-6 p-6">
+          <div className="flex flex-col items-center text-center">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-500/40">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">Dokumen Berhasil Dibuat</h2>
+            {form.nama_pengadaan && (
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{form.nama_pengadaan}</p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <ResultFile
               title="Dokumen Tender"
               file={result.tender}
@@ -719,17 +1135,45 @@ export default function TenderPage() {
                 downloadUrl={tenderPackageService.contractDownloadUrl(result.contract.filename)}
               />
             ) : (
-              <div className="tender-result-card">
-                <h3>Rancangan Kontrak</h3>
-                <div className="result-warning"><AlertCircle size={14} /> {result.contractError}</div>
-                <button type="button" className="secondary-btn" onClick={handleRetryContract} disabled={generating}>
-                  {generating ? <><Loader2 size={14} className="spin" /> Memproses…</> : <><RotateCcw size={14} /> Coba lagi</>}
+              <div className="flex flex-col justify-between rounded-xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-500/30 dark:bg-rose-500/5">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Rancangan Kontrak</h3>
+                  <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-950/40 dark:text-rose-300">
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{result.contractError}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRetryContract}
+                  disabled={generating}
+                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  {generating ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Memproses…
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="h-4 w-4" />
+                      Coba lagi
+                    </>
+                  )}
                 </button>
               </div>
             )}
           </div>
-          <div className="result-actions">
-            <button className="secondary-btn" onClick={resetAll}>Buat Dokumen Lain</button>
+
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={resetAll}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Buat Dokumen Lain
+            </button>
           </div>
         </div>
       )}
@@ -740,28 +1184,54 @@ export default function TenderPage() {
 function ResultFile({ title, file, downloadUrl }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="tender-result-card">
-      <h3>{title}</h3>
-      <p className="result-filename">{file.filename}</p>
-      {file.contract_archive_warning && (
-        <div className="result-warning"><AlertCircle size={14} /> {file.contract_archive_warning}</div>
-      )}
-      {file.missing_fields?.length > 0 && (
-        <div className="result-warning">
-          <AlertCircle size={14} /> Belum terisi (diberi penanda di dokumen): {file.missing_fields.join(', ')}
-        </div>
-      )}
-      {file.details?.missing_fields?.length > 0 && (
-        <div className="result-warning">
-          <AlertCircle size={14} /> Belum terisi (diberi penanda di dokumen): {file.details.missing_fields.join(', ')}
-        </div>
-      )}
-      <div className="result-actions">
-        <a href={downloadUrl} download className="primary-btn"><Download size={15} /> Unduh DOCX</a>
-        <button type="button" className="secondary-btn" onClick={() => setOpen(o => !o)}>
-          <Eye size={15} /> {open ? 'Tutup Pratinjau' : 'Pratinjau'}
+    <div
+      className={`flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700/80 dark:bg-slate-900/50 ${
+        open ? 'sm:col-span-2' : ''
+      }`}
+    >
+      <div>
+        <h3 className="text-sm font-bold text-slate-900 dark:text-white">{title}</h3>
+        <p className="mt-1 break-all font-mono text-xs text-blue-600 dark:text-sky-400">{file.filename}</p>
+
+        {file.contract_archive_warning && (
+          <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{file.contract_archive_warning}</span>
+          </div>
+        )}
+        {file.missing_fields?.length > 0 && (
+          <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>Belum terisi (diberi penanda di dokumen): {file.missing_fields.join(', ')}</span>
+          </div>
+        )}
+        {file.details?.missing_fields?.length > 0 && (
+          <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>Belum terisi (diberi penanda di dokumen): {file.details.missing_fields.join(', ')}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <a
+          href={downloadUrl}
+          download
+          className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700"
+        >
+          <Download className="h-4 w-4" />
+          Unduh DOCX
+        </a>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        >
+          <Eye className="h-4 w-4" />
+          {open ? 'Tutup Pratinjau' : 'Pratinjau'}
         </button>
       </div>
+
       {open && <DocxPreview filename={file.filename} />}
     </div>
   )
@@ -781,23 +1251,42 @@ function DocxPreview({ filename }) {
   // setState hanya dari callback promise; `req` mengabaikan respons usang (klik cepat, ganti berkas, unmount).
   const fetchPage = (offset, append) => {
     const req = ++reqRef.current
-    tenderPackageService.preview(filename, { offset, maxBlocks: PREVIEW_PAGE })
-      .then(data => req === reqRef.current && setState(s => ({
-        loading: false, more: false, error: null, data,
-        blocks: append ? [...s.blocks, ...data.blocks] : data.blocks,
-        start: append ? s.start : data.offset,
-      })))
-      .catch(e => req === reqRef.current && setState(s => ({ ...s, loading: false, more: false, error: getErrorMessage(e, 'Pratinjau gagal dimuat.') })))
+    tenderPackageService
+      .preview(filename, { offset, maxBlocks: PREVIEW_PAGE })
+      .then(
+        (data) =>
+          req === reqRef.current &&
+          setState((s) => ({
+            loading: false,
+            more: false,
+            error: null,
+            data,
+            blocks: append ? [...s.blocks, ...data.blocks] : data.blocks,
+            start: append ? s.start : data.offset,
+          }))
+      )
+      .catch(
+        (e) =>
+          req === reqRef.current &&
+          setState((s) => ({
+            ...s,
+            loading: false,
+            more: false,
+            error: getErrorMessage(e, 'Pratinjau gagal dimuat.'),
+          }))
+      )
   }
 
   const load = (offset, append) => {
-    setState(s => ({ ...s, loading: !append, more: append, error: null }))
+    setState((s) => ({ ...s, loading: !append, more: append, error: null }))
     fetchPage(offset, append)
   }
 
   useEffect(() => {
     fetchPage(0, false)
-    return () => { reqRef.current += 1 }
+    return () => {
+      reqRef.current += 1
+    }
   }, [filename]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const jump = (index) => {
@@ -805,53 +1294,131 @@ function DocxPreview({ filename }) {
     load(index, false)
   }
 
-  if (state.loading && !state.data) return <p className="field-hint"><Loader2 size={13} className="spin" /> Memuat pratinjau…</p>
-  if (state.error && !state.data) return <div className="result-warning"><AlertCircle size={14} /> {state.error}</div>
+  if (state.loading && !state.data) {
+    return (
+      <p className="mt-3 inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        Memuat pratinjau…
+      </p>
+    )
+  }
+  if (state.error && !state.data) {
+    return (
+      <div className="mt-3 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+        <span>{state.error}</span>
+      </div>
+    )
+  }
+
   const { data, blocks, start = 0 } = state
   const sections = data.sections || []
   const shownEnd = start + blocks.length
+
   return (
-    <>
+    <div className="mt-4 space-y-2.5 border-t border-slate-200 pt-3.5 dark:border-slate-700">
       {sections.length > 1 && (
-        <div className="preview-sections" aria-label="Lompat ke bagian">
-          <button type="button" className="preview-section-btn" onClick={() => jump(0)} disabled={state.loading}>Awal</button>
-          {sections.map(sec => (
-            <button key={`${sec.index}-${sec.title}`} type="button" className="preview-section-btn"
-              title={sec.title} onClick={() => jump(sec.index)} disabled={state.loading}>
+        <div className="flex flex-wrap gap-1.5" aria-label="Lompat ke bagian">
+          <button
+            type="button"
+            onClick={() => jump(0)}
+            disabled={state.loading}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:bg-slate-700"
+          >
+            Awal
+          </button>
+          {sections.map((sec) => (
+            <button
+              key={`${sec.index}-${sec.title}`}
+              type="button"
+              title={sec.title}
+              onClick={() => jump(sec.index)}
+              disabled={state.loading}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:bg-slate-700"
+            >
               {sec.title.length > 28 ? `${sec.title.slice(0, 27)}…` : sec.title}
             </button>
           ))}
         </div>
       )}
-      <div className="tender-preview" ref={boxRef}>
-        {state.loading && <p className="field-hint"><Loader2 size={13} className="spin" /> Memuat…</p>}
-        {blocks.map((b, i) => b.type === 'table' ? (
-          <table key={start + i}>
-            <tbody>
-              {b.rows.map((row, r) => (
-                <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p key={start + i} style={{ fontWeight: b.bold ? 700 : 400, textAlign: b.center ? 'center' : 'left', minHeight: '1em' }}>
-            {b.text}
-          </p>
-        ))}
-        {data.truncated && (
-          <p className="field-hint">
-            Menampilkan blok {start + 1}–{shownEnd} dari {data.total_blocks}.
-            {data.next_offset != null && (
-              <> <button type="button" className="secondary-btn preview-more-btn" disabled={state.more}
-                onClick={() => load(data.next_offset, true)}>
-                {state.more ? <><Loader2 size={13} className="spin" /> Memuat…</> : 'Muat berikutnya'}
-              </button></>
-            )}
+
+      <div
+        ref={boxRef}
+        className="max-h-[460px] space-y-2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-xs leading-relaxed text-slate-800 dark:border-slate-700 dark:bg-slate-950/60 dark:text-slate-200"
+      >
+        {state.loading && (
+          <p className="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Memuat…
           </p>
         )}
-        {state.error && <div className="result-warning"><AlertCircle size={14} /> {state.error}</div>}
+        {blocks.map((b, i) =>
+          b.type === 'table' ? (
+            <div key={start + i} className="my-2 overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <tbody>
+                  {b.rows.map((row, r) => (
+                    <tr key={r}>
+                      {row.map((cell, c) => (
+                        <td
+                          key={c}
+                          className="border border-slate-200 px-2.5 py-1.5 align-top dark:border-slate-700"
+                        >
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p
+              key={start + i}
+              style={{
+                fontWeight: b.bold ? 700 : 400,
+                textAlign: b.center ? 'center' : 'left',
+                minHeight: '1em',
+              }}
+            >
+              {b.text}
+            </p>
+          )
+        )}
+
+        {data.truncated && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-slate-500 dark:text-slate-400">
+            <span>
+              Menampilkan blok {start + 1}–{shownEnd} dari {data.total_blocks}.
+            </span>
+            {data.next_offset != null && (
+              <button
+                type="button"
+                disabled={state.more}
+                onClick={() => load(data.next_offset, true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {state.more ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Memuat…
+                  </>
+                ) : (
+                  'Muat berikutnya'
+                )}
+              </button>
+            )}
+          </div>
+        )}
+
+        {state.error && (
+          <div className="mt-2 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>{state.error}</span>
+          </div>
+        )}
       </div>
-    </>
+    </div>
   )
 }
 
@@ -862,15 +1429,15 @@ function Dp3DropZone({ files, onChange }) {
   const handleAddFiles = (newFiles) => {
     if (!newFiles || newFiles.length === 0) return
     const fileArray = Array.from(newFiles)
-    onChange(prev => {
-      const existingKeys = new Set(prev.map(f => `${f.name}-${f.size}`))
-      const uniqueNew = fileArray.filter(f => !existingKeys.has(`${f.name}-${f.size}`))
+    onChange((prev) => {
+      const existingKeys = new Set(prev.map((f) => `${f.name}-${f.size}`))
+      const uniqueNew = fileArray.filter((f) => !existingKeys.has(`${f.name}-${f.size}`))
       return [...prev, ...uniqueNew]
     })
   }
 
   const handleRemoveFile = (indexToRemove) => {
-    onChange(prev => prev.filter((_, idx) => idx !== indexToRemove))
+    onChange((prev) => prev.filter((_, idx) => idx !== indexToRemove))
   }
 
   const handleClearAll = () => {
@@ -878,20 +1445,23 @@ function Dp3DropZone({ files, onChange }) {
   }
 
   return (
-    <div className="dp3-drop-zone">
-      <div className="dp3-drop-header">
-        <label className="field-label" style={{ marginBottom: 0 }}>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">
           Dokumen Pendukung Pemilihan Pengadaan (DP3)
         </label>
         {files.length > 0 && (
-          <button type="button" className="dp3-clear-btn" onClick={handleClearAll}>
+          <button
+            type="button"
+            onClick={handleClearAll}
+            className="text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300"
+          >
             Hapus Semua ({files.length})
           </button>
         )}
       </div>
 
       <div
-        className="drop-zone dp3-box"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault()
@@ -899,11 +1469,12 @@ function Dp3DropZone({ files, onChange }) {
             handleAddFiles(e.dataTransfer.files)
           }
         }}
+        className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-7 text-center transition-colors hover:border-blue-400 hover:bg-blue-50/40 dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-sky-500/50 dark:hover:bg-slate-900/80"
       >
         <input
           ref={fileInputRef}
           type="file"
-          style={{ display: 'none' }}
+          className="hidden"
           accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.zip"
           multiple
           onChange={(e) => {
@@ -914,7 +1485,7 @@ function Dp3DropZone({ files, onChange }) {
         <input
           ref={folderInputRef}
           type="file"
-          style={{ display: 'none' }}
+          className="hidden"
           webkitdirectory=""
           directory=""
           multiple
@@ -924,49 +1495,60 @@ function Dp3DropZone({ files, onChange }) {
           }}
         />
 
-        <div className="dp3-box-content">
-          <FolderPlus size={28} className="dp3-box-icon" />
-          <span className="dp3-box-title">Seret banyak file DP3 ke sini, atau tambahkan satu per satu</span>
-          <small className="dp3-box-desc">
-            PDF, Word, Excel, CSV, TXT, atau arsip ZIP. Klik tombol berulang kali untuk menambah file; file yang sama tidak dobel.
-          </small>
-          <div className="dp3-action-buttons">
-            <button
-              type="button"
-              className="dp3-pick-btn"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload size={14} /> {files.length ? 'Tambah File / ZIP' : 'Pilih File / ZIP'}
-            </button>
-            <button
-              type="button"
-              className="dp3-pick-btn secondary"
-              onClick={() => folderInputRef.current?.click()}
-            >
-              <FolderOpen size={14} /> Pilih Folder DP3
-            </button>
-          </div>
+        <div className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-blue-100 text-blue-600 dark:bg-blue-500/15 dark:text-sky-300">
+          <FolderPlus className="h-5 w-5" />
+        </div>
+        <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Seret banyak file DP3 ke sini, atau tambahkan satu per satu
+        </p>
+        <p className="mt-1 max-w-md text-xs text-slate-500 dark:text-slate-400">
+          PDF, Word, Excel, CSV, TXT, atau arsip ZIP. Klik tombol berulang kali untuk menambah file; file yang sama
+          tidak dobel.
+        </p>
+
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            {files.length ? 'Tambah File / ZIP' : 'Pilih File / ZIP'}
+          </button>
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-500/50 dark:hover:bg-slate-700"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            Pilih Folder DP3
+          </button>
         </div>
       </div>
 
       {files.length > 0 && (
-        <div className="dp3-selected-list">
-          <div className="dp3-selected-title">
-            <span>{files.length} dokumen DP3 dipilih untuk dianalisis:</span>
-          </div>
-          <div className="dp3-chips">
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+            {files.length} dokumen DP3 dipilih untuk dianalisis:
+          </p>
+          <div className="flex flex-wrap gap-2">
             {files.map((f, i) => (
-              <span key={`${f.name}-${i}`} className="dp3-chip" title={f.name}>
-                <FileText size={13} className="dp3-chip-icon" />
-                <span className="dp3-chip-name">{f.name}</span>
-                <span className="dp3-chip-size">({(f.size / 1024).toFixed(0)} KB)</span>
+              <span
+                key={`${f.name}-${i}`}
+                title={f.name}
+                className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-sky-300"
+              >
+                <FileText className="h-3.5 w-3.5 shrink-0" />
+                <span className="max-w-[220px] truncate">{f.name}</span>
+                <span className="text-blue-500/80 dark:text-sky-400/70">({(f.size / 1024).toFixed(0)} KB)</span>
                 <button
                   type="button"
-                  className="dp3-chip-remove"
                   onClick={() => handleRemoveFile(i)}
                   title="Hapus file ini"
+                  aria-label={`Hapus ${f.name}`}
+                  className="text-blue-600 hover:text-blue-900 dark:text-sky-300 dark:hover:text-white"
                 >
-                  <X size={12} />
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </span>
             ))}

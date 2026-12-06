@@ -1,7 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Database,
-  Cloud,
   RefreshCw,
   CheckCircle2,
   AlertCircle,
@@ -16,8 +15,6 @@ import {
   Loader2,
 } from 'lucide-react'
 import { gdriveService } from '../services/api'
-import './FormPage.css'
-import './KnowledgeBasePage.css'
 
 export default function KnowledgeBasePage() {
   const [status, setStatus] = useState(null)
@@ -34,6 +31,7 @@ export default function KnowledgeBasePage() {
   const [errorMsg, setErrorMsg] = useState(null)
   const [successMsg, setSuccessMsg] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const [formatFilter, setFormatFilter] = useState('ALL')
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -66,7 +64,7 @@ export default function KnowledgeBasePage() {
     try {
       const res = await gdriveService.saveConfig({ folder_id: folderInput.trim() })
       setSuccessMsg(res.message || 'Folder ID berhasil disimpan.')
-      setStatus(prev => ({ ...prev, folder_id: res.folder_id }))
+      setStatus((prev) => ({ ...prev, folder_id: res.folder_id }))
     } catch (err) {
       setErrorMsg(err.response?.data?.detail || 'Gagal menyimpan konfigurasi folder.')
     } finally {
@@ -76,7 +74,9 @@ export default function KnowledgeBasePage() {
 
   const handleRunSync = async () => {
     if (!status?.is_authenticated) {
-      setErrorMsg('Akun Google Drive belum terhubung atau token kadaluarsa. Silakan klik tombol "Hubungkan Akun Google" terlebih dahulu.')
+      setErrorMsg(
+        'Akun Google Drive belum terhubung atau token kadaluarsa. Silakan klik tombol "Hubungkan Akun Google" terlebih dahulu.'
+      )
       return
     }
     setSyncing(true)
@@ -87,7 +87,6 @@ export default function KnowledgeBasePage() {
       const res = await gdriveService.sync({ folder_id: folderInput.trim() || undefined })
       setSyncResult(res)
       setSuccessMsg(res.message || 'Sinkronisasi berhasil!')
-      // Refresh status and file list
       await loadData()
     } catch (err) {
       setErrorMsg(err.response?.data?.detail || err.message || 'Sinkronisasi gagal.')
@@ -140,10 +139,19 @@ export default function KnowledgeBasePage() {
   }
 
   const activeDocuments = filesData?.active_documents || []
-  const filteredDocs = activeDocuments.filter(doc =>
-    doc.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    doc.file_format?.toLowerCase().includes(searchQuery.toLowerCase())
-  )
+  const filteredDocs = useMemo(() => {
+    const query = searchQuery.toLowerCase()
+    return activeDocuments.filter((doc) => {
+      const matchQuery =
+        doc.title?.toLowerCase().includes(query) ||
+        doc.file_format?.toLowerCase().includes(query)
+      const isPdf =
+        doc.file_format?.toLowerCase() === 'pdf' || doc.title?.toLowerCase().endsWith('.pdf')
+      const docFmt = (doc.file_format || (isPdf ? 'PDF' : 'DOCX')).toUpperCase()
+      const matchFormat = formatFilter === 'ALL' || docFmt === formatFilter
+      return matchQuery && matchFormat
+    })
+  }, [activeDocuments, searchQuery, formatFilter])
 
   const gdriveFolderUrl = status?.folder_id
     ? `https://drive.google.com/drive/folders/${status.folder_id}`
@@ -153,101 +161,107 @@ export default function KnowledgeBasePage() {
   const driveHint = `Folder milik ${driveAkun}. Siapa pun yang punya link dapat melihat isinya (hanya baca). Untuk menambah atau mengubah dokumen di Drive, login sebagai ${driveAkun}.`
 
   return (
-    <div className="form-page">
-      {/* Header */}
-      <div className="form-page-header">
-        <div className="page-icon-wrap">
-          <Database size={24} />
-        </div>
-        <div>
-          <h1 className="form-page-title">Knowledge Base & Google Drive</h1>
-          <p className="form-page-subtitle">
-            Sinkronkan dokumen acuan RKS dan pengadaan dari Google Drive ke database vektor PostgreSQL
-          </p>
+    <div className="mx-auto w-full max-w-5xl px-4 pt-6 pb-20 sm:px-6 lg:pt-8">
+      {/* Blue Hero Page Header */}
+      <div className="hero-blue-banner relative mb-6 overflow-hidden rounded-2xl p-5 text-white sm:p-6">
+        <div className="hero-grid-overlay pointer-events-none absolute inset-0 opacity-50" />
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white ring-1 ring-white/25 backdrop-blur-xs">
+              <Database className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                Knowledge Base &amp; Google Drive
+              </h1>
+              <p className="mt-1 text-sm text-blue-100">
+                Sinkronkan dokumen acuan RKS dan pengadaan dari Google Drive ke database vektor
+                PostgreSQL.
+              </p>
+            </div>
+          </div>
+
+          {status?.is_authenticated && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#5ea368] px-3.5 py-1.5 text-xs font-bold tracking-wide text-white uppercase shadow-xs">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Google Drive Terhubung
+            </span>
+          )}
         </div>
       </div>
 
       {/* Alerts */}
       {errorMsg && (
-        <div className="form-error">
-          <AlertCircle size={16} />
+        <div
+          role="alert"
+          className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {successMsg && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          background: 'rgba(34, 197, 94, 0.1)',
-          border: '1px solid rgba(34, 197, 94, 0.3)',
-          borderRadius: 'var(--radius-md)',
-          padding: '12px 16px',
-          color: '#4ade80',
-          fontSize: 13
-        }}>
-          <CheckCircle2 size={16} />
+        <div
+          role="status"
+          className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* Account Status Card */}
-      <div className="form-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+      {/* Connection & Sync Card */}
+      <div className="surface-card mb-6 space-y-5 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 style={{ fontSize: '1.05em', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
               Status Koneksi Google Drive
             </h2>
-            <p style={{ fontSize: '0.85em', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-              Autentikasi OAuth 2.0 dengan izin baca (read-only) untuk mengunduh dokumen acuan
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Autentikasi OAuth 2.0 dengan izin baca (read-only) untuk mengunduh dokumen acuan.
             </p>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="flex flex-wrap items-center gap-2.5">
             {status?.is_authenticated ? (
               <>
-                <span className="kb-status-badge connected">
-                  <CheckCircle2 size={14} /> Terhubung: {status.email || 'Akun Google'}
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Terhubung: {status.email || 'Akun Google'}
                 </span>
                 <button
-                  className="action-btn"
-                  style={{ padding: '6px 12px', fontSize: 12, background: 'rgba(239, 68, 68, 0.15)', color: '#f87171', border: '1px solid rgba(239, 68, 68, 0.3)' }}
+                  type="button"
                   onClick={handleDisconnect}
                   title="Putuskan akun Google"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300 dark:hover:bg-rose-500/25"
                 >
-                  <Unlink size={13} style={{ marginRight: 4 }} /> Putuskan
+                  <Unlink className="h-3.5 w-3.5" />
+                  Putuskan
                 </button>
               </>
             ) : (
               <>
-                <span className="kb-status-badge disconnected">
-                  <AlertCircle size={14} /> Belum Terhubung
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300">
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  Belum Terhubung
                 </span>
                 <button
-                  className="action-btn"
-                  style={{
-                    padding: '7px 16px',
-                    fontSize: 12.5,
-                    fontWeight: 500,
-                    background: 'var(--accent-blue)',
-                    color: '#ffffff',
-                    border: 'none',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                  }}
+                  type="button"
                   onClick={handleConnect}
                   disabled={connecting}
                   title="Buka browser untuk otorisasi akun Google Drive"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {connecting ? (
                     <>
-                      <Loader2 size={13} className="spin" /> Menghubungkan…
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Menghubungkan…
                     </>
                   ) : (
                     <>
-                      <Link2 size={13} /> Hubungkan Akun Google
+                      <Link2 className="h-3.5 w-3.5" />
+                      Hubungkan Akun Google
                     </>
                   )}
                 </button>
@@ -258,65 +272,63 @@ export default function KnowledgeBasePage() {
 
         {/* Notice when disconnected / expired */}
         {!status?.is_authenticated && (
-          <div style={{
-            marginTop: 10,
-            padding: '12px 16px',
-            background: 'rgba(239, 68, 68, 0.08)',
-            border: '1px solid rgba(239, 68, 68, 0.25)',
-            borderRadius: 'var(--radius-md)',
-            fontSize: 12.5,
-            color: '#f87171',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-              <AlertCircle size={15} />
-              <span>{status?.error ? 'Sesi Google Telah Kadaluarsa / Akses Dicabut' : 'Otorisasi Google Drive Diperlukan'}</span>
+          <div className="flex flex-col gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 p-4 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
+            <div className="flex items-center gap-1.5 font-semibold">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>
+                {status?.error
+                  ? 'Sesi Google Telah Kadaluarsa / Akses Dicabut'
+                  : 'Otorisasi Google Drive Diperlukan'}
+              </span>
             </div>
-            <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
-              {status?.error || 'Aplikasi membutuhkan izin akses baca untuk folder Google Drive Anda agar dapat menyinkronkan dokumen ke Knowledge Base.'}
+            <span className="text-slate-600 dark:text-slate-300">
+              {status?.error ||
+                'Aplikasi membutuhkan izin akses baca untuk folder Google Drive Anda agar dapat menyinkronkan dokumen ke Knowledge Base.'}
             </span>
-            <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-              👉 Klik tombol <strong>"Hubungkan Akun Google"</strong> di atas. Browser Anda akan terbuka otomatis untuk konfirmasi akun Google dan menyetujui izin akses Google Drive.
+            <span className="text-[11.5px] text-slate-500 dark:text-slate-400">
+              👉 Klik tombol <strong>&ldquo;Hubungkan Akun Google&rdquo;</strong> di atas. Browser
+              Anda akan terbuka otomatis untuk konfirmasi akun Google dan menyetujui izin akses
+              Google Drive.
             </span>
 
             {/* Manual token paste toggle */}
-            <div style={{ marginTop: 6, borderTop: '1px solid rgba(239, 68, 68, 0.15)', paddingTop: 6 }}>
+            <div className="mt-1.5 border-t border-rose-200/80 pt-2 dark:border-rose-500/20">
               <button
                 type="button"
-                onClick={() => setShowTokenInput(prev => !prev)}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: 'var(--accent-blue-light)',
-                  fontSize: 11.5,
-                  cursor: 'pointer',
-                  padding: 0,
-                  textDecoration: 'underline',
-                }}
+                onClick={() => setShowTokenInput((prev) => !prev)}
+                className="cursor-pointer text-[11.5px] font-medium text-blue-600 underline hover:text-blue-700 dark:text-sky-400 dark:hover:text-sky-300"
               >
-                {showTokenInput ? '▲ Sembunyikan Opsi Tempel Token Manual' : '▼ Opsi Lanjutan: Tempelkan token.json manual (Untuk server tanpa GUI)'}
+                {showTokenInput
+                  ? '▲ Sembunyikan Opsi Tempel Token Manual'
+                  : '▼ Opsi Lanjutan: Tempelkan token.json manual (Untuk server tanpa GUI)'}
               </button>
               {showTokenInput && (
-                <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div className="mt-2.5 flex flex-col gap-2">
                   <textarea
-                    className="field-input field-textarea"
                     rows={4}
                     placeholder='Tempelkan isi file token.json di sini ({"token": "ya29...", "refresh_token": "...", ...})'
                     value={tokenJsonInput}
                     onChange={(e) => setTokenJsonInput(e.target.value)}
-                    style={{ fontFamily: 'monospace', fontSize: 11 }}
+                    className="input-field font-mono text-[11px]"
                   />
                   <div>
                     <button
                       type="button"
-                      className="action-btn"
                       onClick={handleSaveToken}
                       disabled={savingToken || !tokenJsonInput.trim()}
-                      style={{ fontSize: 12, padding: '5px 14px' }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-500/40 dark:bg-blue-500/15 dark:text-sky-200 dark:hover:bg-blue-500/25"
                     >
-                      {savingToken ? <><Loader2 size={12} className="spin" style={{ marginRight: 4 }} /> Menyimpan…</> : <><Save size={12} style={{ marginRight: 4 }} /> Simpan Token</>}
+                      {savingToken ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Menyimpan…
+                        </>
+                      ) : (
+                        <>
+                          <Save className="h-3.5 w-3.5" />
+                          Simpan Token
+                        </>
+                      )}
                     </button>
                   </div>
                 </div>
@@ -325,34 +337,36 @@ export default function KnowledgeBasePage() {
           </div>
         )}
 
-        {/* Sync Controls */}
-        <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <form onSubmit={handleSaveConfig} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <div style={{ flex: 1, minWidth: 260 }}>
-              <label
-                htmlFor="kb-folder-id"
-                style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6, display: 'block' }}
-              >
-                Google Drive Folder ID atau URL Folder
-              </label>
-              <input
-                id="kb-folder-id"
-                type="text"
-                className="field-input"
-                style={{ width: '100%', padding: '9px 12px' }}
-                placeholder="Contoh: 1pnz9oBwHcE_mdU0PQnl7j4NoO0LFt8bd"
-                value={folderInput}
-                onChange={(e) => setFolderInput(e.target.value)}
-              />
-            </div>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+        {/* Folder ID Form */}
+        <form onSubmit={handleSaveConfig} className="space-y-2">
+          <label
+            htmlFor="kb-folder-id"
+            className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+          >
+            Google Drive Folder ID atau URL Folder
+          </label>
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <input
+              id="kb-folder-id"
+              name="folder_id"
+              type="text"
+              value={folderInput}
+              onChange={(e) => setFolderInput(e.target.value)}
+              placeholder="Contoh: 1pnz9oBwHcE_mdU0PQnl7j4NoO0LFt8bd"
+              className="input-field flex-1"
+            />
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="submit"
-                className="action-btn"
                 disabled={savingConfig || !folderInput.trim()}
-                style={{ height: 40, padding: '0 16px' }}
+                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-blue-500/40 dark:bg-blue-500/15 dark:text-sky-200 dark:hover:bg-blue-500/25"
               >
-                <Save size={14} style={{ marginRight: 6 }} /> Simpan ID
+                {savingConfig ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                Simpan ID
               </button>
 
               {gdriveFolderUrl && (
@@ -360,178 +374,213 @@ export default function KnowledgeBasePage() {
                   href={gdriveFolderUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="action-btn"
-                  style={{
-                    height: 40,
-                    padding: '0 14px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    background: 'var(--bg-secondary)',
-                    textDecoration: 'none',
-                    color: 'var(--text-secondary)',
-                    fontSize: 13,
-                  }}
                   title={driveHint}
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
                 >
-                  <ExternalLink size={14} style={{ marginRight: 6 }} /> Buka Drive
+                  <ExternalLink className="h-4 w-4 text-slate-500 dark:text-slate-300" />
+                  Buka Drive
                 </a>
               )}
             </div>
-            {gdriveFolderUrl && (
-              <p style={{ flexBasis: '100%', margin: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
-                {driveHint}
-              </p>
-            )}
-          </form>
+          </div>
+          {gdriveFolderUrl && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">{driveHint}</p>
+          )}
+        </form>
 
-          {/* Sync Trigger and Stats Bar */}
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 12,
-            padding: '12px 16px',
-            background: 'var(--bg-secondary)',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--border)',
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Clock size={14} /> Terakhir Sinkron: <strong style={{ color: 'var(--text-primary)' }}>{status?.last_sync || 'Belum pernah'}</strong>
+        {/* Sync Stats Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3.5 dark:border-slate-800 dark:bg-slate-900/60">
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+                <Clock className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
+                Terakhir Sinkron
               </div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Layers size={14} /> Total di Database: <strong style={{ color: 'var(--text-primary)' }}>{filesData?.total_active_in_db || 0} Dokumen</strong>
+              <div className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white">
+                {status?.last_sync || 'Belum pernah'}
               </div>
             </div>
-
-            <button
-              className="action-btn primary"
-              style={{
-                height: 38,
-                padding: '0 20px',
-                background: 'var(--accent-blue)',
-                color: '#fff',
-                fontWeight: 600,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-              onClick={handleRunSync}
-              disabled={syncing || !status?.is_authenticated || !folderInput.trim()}
-            >
-              <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
-              {syncing ? 'Menyinkronkan Dokumen...' : 'Sinkronkan Sekarang'}
-            </button>
+            <div>
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+                <Layers className="h-3.5 w-3.5 text-blue-600 dark:text-sky-400" />
+                Total di Database
+              </div>
+              <div className="mt-0.5 text-sm font-bold text-slate-900 dark:text-white">
+                {filesData?.total_active_in_db || 0} Dokumen
+              </div>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={handleRunSync}
+            disabled={syncing || !status?.is_authenticated || !folderInput.trim()}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs shadow-blue-600/20 transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
+          >
+            <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? 'Menyinkronkan Dokumen...' : 'Sinkronkan Sekarang'}
+          </button>
         </div>
 
-        {/* Sync Summary Result Banner if available */}
+        {/* Sync Summary Metrics */}
         {syncResult && (
-          <div className="kb-sync-result-box">
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent-blue-light)', marginBottom: 8 }}>
+          <div className="space-y-2.5">
+            <div className="text-xs font-bold tracking-wide text-blue-600 uppercase dark:text-sky-400">
               Hasil Sinkronisasi Terakhir
             </div>
-            <div className="kb-metrics-grid">
-              <div className="kb-metric-card">
-                <span className="kb-metric-title">Baru Diunduh</span>
-                <span className="kb-metric-value" style={{ color: '#4ade80' }}>
-                  {syncResult.downloaded?.length || 0}
-                </span>
-              </div>
-              <div className="kb-metric-card">
-                <span className="kb-metric-title">Diperbarui</span>
-                <span className="kb-metric-value" style={{ color: '#60a5fa' }}>
-                  {syncResult.updated?.length || 0}
-                </span>
-              </div>
-              <div className="kb-metric-card">
-                <span className="kb-metric-title">Dihapus</span>
-                <span className="kb-metric-value" style={{ color: '#f87171' }}>
-                  {syncResult.deleted?.length || 0}
-                </span>
-              </div>
-              <div className="kb-metric-card">
-                <span className="kb-metric-title">Tidak Berubah</span>
-                <span className="kb-metric-value" style={{ color: '#94a3b8' }}>
-                  {syncResult.skipped?.length || 0}
-                </span>
-              </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                {
+                  label: 'Baru Diunduh',
+                  value: syncResult.downloaded?.length || 0,
+                  color: 'text-emerald-600 dark:text-emerald-400',
+                },
+                {
+                  label: 'Diperbarui',
+                  value: syncResult.updated?.length || 0,
+                  color: 'text-blue-600 dark:text-sky-400',
+                },
+                {
+                  label: 'Dihapus',
+                  value: syncResult.deleted?.length || 0,
+                  color: 'text-rose-600 dark:text-rose-400',
+                },
+                {
+                  label: 'Tidak Berubah',
+                  value: syncResult.skipped?.length || 0,
+                  color: 'text-slate-600 dark:text-slate-300',
+                },
+              ].map((m) => (
+                <div
+                  key={m.label}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-center dark:border-slate-800 dark:bg-slate-900/60"
+                >
+                  <div className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+                    {m.label}
+                  </div>
+                  <div className={`mt-1 text-xl font-bold ${m.color}`}>{m.value}</div>
+                </div>
+              ))}
             </div>
           </div>
         )}
       </div>
 
-      {/* Document Knowledge Base Table Card */}
-      <div className="form-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      {/* Active Documents Table Card */}
+      <div className="surface-card p-5 sm:p-6">
+        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 style={{ fontSize: '1.05em', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
               Dokumen Knowledge Base Aktif ({filteredDocs.length})
             </h2>
-            <p style={{ fontSize: '0.85em', color: 'var(--text-secondary)', margin: '4px 0 0' }}>
-              Dokumen yang tersedia untuk referensi chatbot dan pembuatan dokumen tender otomatis
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Dokumen yang tersedia untuk referensi chatbot dan pembuatan dokumen tender otomatis.
             </p>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div className="kb-search-bar">
-              <Search size={14} color="var(--text-secondary)" />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] flex-1 sm:w-72 sm:flex-none">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                id="kb-search"
+                name="kb_search"
                 type="text"
-                placeholder="Cari nama dokumen..."
                 aria-label="Cari nama dokumen"
-                className="kb-search-input"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama dokumen..."
+                className="input-field py-2 pl-9"
               />
             </div>
 
+            <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-900/80">
+              {['ALL', 'PDF', 'DOCX'].map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => setFormatFilter(fmt)}
+                  className={[
+                    'rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors',
+                    formatFilter === fmt
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
+                  ].join(' ')}
+                >
+                  {fmt === 'ALL' ? 'Semua' : fmt}
+                </button>
+              ))}
+            </div>
+
             <button
-              className="action-btn"
+              type="button"
               onClick={loadData}
+              aria-label="Segarkan daftar dokumen"
               title="Segarkan daftar dokumen"
-              style={{ padding: '8px 12px' }}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
             >
-              <RefreshCw size={14} />
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
 
-        {/* Table */}
-        <div className="kb-file-table-wrap">
-          <table className="kb-file-table">
-            <thead>
-              <tr>
-                <th style={{ width: '45%' }}>Judul Dokumen</th>
-                <th style={{ width: '15%' }}>Format</th>
-                <th style={{ width: '40%' }}>Waktu Pengindeksan</th>
+        <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-bold tracking-wide text-slate-500 uppercase dark:bg-slate-900/80 dark:text-slate-300">
+              <tr className="border-b border-slate-200 dark:border-slate-800">
+                <th className="px-4 py-3">Judul Dokumen</th>
+                <th className="w-28 px-4 py-3 whitespace-nowrap">Format</th>
+                <th className="w-48 px-4 py-3 whitespace-nowrap">Waktu Pengindeksan</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-slate-100 bg-white dark:divide-slate-800/80 dark:bg-transparent">
               {filteredDocs.length === 0 ? (
                 <tr>
-                  <td colSpan="3" style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
-                    {searchQuery ? 'Tidak ada dokumen yang cocok dengan pencarian.' : 'Belum ada dokumen yang terindeks di knowledge base.'}
+                  <td
+                    colSpan={3}
+                    className="px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400"
+                  >
+                    {searchQuery
+                      ? `Tidak ada dokumen yang cocok dengan pencarian "${searchQuery}".`
+                      : 'Belum ada dokumen yang terindeks di knowledge base.'}
                   </td>
                 </tr>
               ) : (
                 filteredDocs.map((doc) => {
-                  const isPdf = doc.file_format?.toLowerCase() === 'pdf' || doc.title?.toLowerCase().endsWith('.pdf')
+                  const isPdf =
+                    doc.file_format?.toLowerCase() === 'pdf' ||
+                    doc.title?.toLowerCase().endsWith('.pdf')
                   return (
-                    <tr key={doc.id}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <FileText size={16} color={isPdf ? '#f87171' : '#60a5fa'} />
-                          <span style={{ fontWeight: 500 }}>{doc.title}</span>
+                    <tr
+                      key={doc.id}
+                      className="transition-colors hover:bg-blue-50/40 dark:hover:bg-slate-800/50"
+                    >
+                      <td className="px-4 py-3.5">
+                        <div className="flex items-center gap-2.5">
+                          <FileText
+                            className={`h-4 w-4 shrink-0 ${
+                              isPdf
+                                ? 'text-rose-500 dark:text-rose-400'
+                                : 'text-blue-600 dark:text-sky-400'
+                            }`}
+                          />
+                          <span className="font-medium text-slate-800 dark:text-slate-100">
+                            {doc.title}
+                          </span>
                         </div>
                       </td>
-                      <td>
-                        <span className={`file-type-badge ${isPdf ? 'pdf' : 'docx'}`}>
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        <span
+                          className={[
+                            'inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1',
+                            isPdf
+                              ? 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30'
+                              : 'bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-500/15 dark:text-sky-300 dark:ring-blue-500/30',
+                          ].join(' ')}
+                        >
                           {doc.file_format || (isPdf ? 'PDF' : 'DOCX')}
                         </span>
                       </td>
-                      <td style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                      <td className="px-4 py-3.5 text-xs whitespace-nowrap text-slate-500 dark:text-slate-400">
                         {doc.indexed_at
                           ? new Date(doc.indexed_at).toLocaleString('id-ID', {
                               dateStyle: 'medium',

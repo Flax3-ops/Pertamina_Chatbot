@@ -14,10 +14,8 @@ import {
   User,
   Bot,
   Download,
-  ExternalLink,
 } from "lucide-react";
 import { apiUrl } from "../../services/api";
-import "./ChatMessage.css";
 
 // ── Tool Call Card ────────────────────────────────────────────────────────────
 
@@ -46,11 +44,11 @@ function ToolCallCard({ tool }) {
 
   const statusIcon =
     tool.status === "done" ? (
-      <CheckCircle size={13} className="tc-status-icon done" />
+      <CheckCircle size={13} className="shrink-0 text-emerald-500 dark:text-emerald-400" />
     ) : tool.status === "error" ? (
-      <AlertCircle size={13} className="tc-status-icon error" />
+      <AlertCircle size={13} className="shrink-0 text-red-500 dark:text-red-400" />
     ) : (
-      <Clock size={13} className="tc-status-icon running" />
+      <Clock size={13} className="shrink-0 animate-pulse text-amber-500 dark:text-amber-400" />
     );
 
   let inputStr = "";
@@ -69,34 +67,51 @@ function ToolCallCard({ tool }) {
   }
 
   return (
-    <div className={`tool-card ${open ? "open" : ""}`}>
-      <button className="tool-card-header" onClick={() => setOpen((o) => !o)}>
-        <span className="tool-card-left">
-          <span className="tool-card-icon-wrap">
-            <Icon size={14} />
+    <div
+      className={[
+        "overflow-hidden rounded-xl border transition-colors",
+        open
+          ? "border-blue-200 bg-white shadow-2xs dark:border-blue-500/35 dark:bg-[#0c1a33]"
+          : "border-slate-200/80 bg-white/80 hover:border-slate-300 dark:border-slate-700/70 dark:bg-[#0c1a33]/80 dark:hover:border-slate-600",
+      ].join(" ")}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50/80 dark:text-slate-200 dark:hover:bg-slate-800/40"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-sky-300">
+            <Icon size={13} />
           </span>
-          <span className="tool-card-label">{label}</span>
+          <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+            {label}
+          </span>
           {statusIcon}
         </span>
-        <span className="tool-card-chevron">
+        <span className="shrink-0 text-slate-400 dark:text-slate-500">
           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </span>
       </button>
 
       {open && (
-        <div className="tool-card-body">
-          <div className="tool-card-section">
-            <div className="tool-card-section-title">
+        <div className="space-y-2.5 border-t border-slate-100 bg-slate-50/60 px-3.5 py-3 dark:border-slate-800 dark:bg-[#081224]/60">
+          <div>
+            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
               <Search size={11} /> Input
             </div>
-            <pre className="tool-card-code">{inputStr}</pre>
+            <pre className="max-h-48 overflow-auto rounded-lg border border-slate-200/80 bg-white p-2.5 text-[11px] leading-relaxed text-slate-700 dark:border-slate-700/70 dark:bg-[#091529] dark:text-slate-300">
+              {inputStr}
+            </pre>
           </div>
           {outputStr && (
-            <div className="tool-card-section">
-              <div className="tool-card-section-title">
+            <div>
+              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
                 <CheckCircle size={11} /> Output
               </div>
-              <pre className="tool-card-code output">{outputStr}</pre>
+              <pre className="max-h-56 overflow-auto rounded-lg border border-slate-200/80 bg-white p-2.5 text-[11px] leading-relaxed text-slate-700 dark:border-slate-700/70 dark:bg-[#091529] dark:text-slate-300">
+                {outputStr}
+              </pre>
             </div>
           )}
         </div>
@@ -110,16 +125,33 @@ function ToolCallCard({ tool }) {
 function FileDownloadCard({ file }) {
   const isPdf = file.type === "pdf";
   return (
-    <div className="chat-file-card">
-      <div className={`chat-file-icon ${isPdf ? "pdf" : "docx"}`}>
-        <FileText size={22} />
-        <span className="file-badge">{isPdf ? "PDF" : "DOCX"}</span>
+    <div className="surface-card flex items-center gap-3.5 p-3.5">
+      <div
+        className={[
+          "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl",
+          isPdf
+            ? "bg-red-50 text-red-600 ring-1 ring-red-100 dark:bg-red-500/15 dark:text-red-300 dark:ring-red-500/30"
+            : "bg-blue-50 text-blue-600 ring-1 ring-blue-100 dark:bg-blue-500/15 dark:text-sky-300 dark:ring-blue-500/30",
+        ].join(" ")}
+      >
+        <FileText size={20} />
+        <span
+          className={[
+            "absolute -bottom-1 -right-1 rounded px-1 py-0.2 text-[9px] font-bold tracking-wider text-white uppercase",
+            isPdf ? "bg-red-600" : "bg-blue-600",
+          ].join(" ")}
+        >
+          {isPdf ? "PDF" : "DOCX"}
+        </span>
       </div>
-      <div className="chat-file-info">
-        <div className="chat-file-name" title={file.name}>
+      <div className="min-w-0 flex-1">
+        <div
+          className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100"
+          title={file.name}
+        >
           {file.name}
         </div>
-        <div className="chat-file-sub">
+        <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
           {file.label ||
             (isPdf ? "Pratinjau Dokumen PDF" : "Dokumen Resmi Microsoft Word")}
         </div>
@@ -129,8 +161,8 @@ function FileDownloadCard({ file }) {
         download={file.name}
         target="_blank"
         rel="noreferrer"
-        className="chat-file-download-btn"
         title={`Unduh ${file.name}`}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         <Download size={14} />
         <span>Unduh</span>
@@ -266,16 +298,14 @@ function extractDownloadableFiles(tool_calls = [], content = "") {
 
 export function TypingIndicator() {
   return (
-    <div className="chat-message ai fade-in">
-      <div className="msg-avatar ai">
-        <Bot size={16} />
+    <div className="fade-in flex items-start gap-3">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-blue-600 shadow-2xs ring-1 ring-slate-200 dark:bg-slate-800 dark:text-sky-300 dark:ring-slate-700">
+        <Bot className="h-4 w-4" />
       </div>
-      <div className="msg-body">
-        <div className="msg-bubble typing-bubble">
-          <span className="dot" />
-          <span className="dot" />
-          <span className="dot" />
-        </div>
+      <div className="surface-card flex items-center gap-1.5 rounded-2xl px-4 py-3.5">
+        <span className="h-2 w-2 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.2s]" />
+        <span className="h-2 w-2 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.1s]" />
+        <span className="h-2 w-2 animate-bounce rounded-full bg-blue-500" />
       </div>
     </div>
   );
@@ -293,15 +323,22 @@ export default function ChatMessage({ message }) {
     : [];
 
   return (
-    <div className={`chat-message ${isHuman ? "human" : "ai"} fade-in`}>
-      <div className={`msg-avatar ${isHuman ? "human" : "ai"}`}>
-        {isHuman ? <User size={16} /> : <Bot size={16} />}
+    <div className={`fade-in flex items-start gap-3 ${isHuman ? "flex-row-reverse" : ""}`}>
+      <div
+        className={[
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-1",
+          isHuman
+            ? "bg-blue-600 text-white ring-blue-600"
+            : "bg-white text-blue-600 shadow-2xs ring-slate-200 dark:bg-slate-800 dark:text-sky-300 dark:ring-slate-700",
+        ].join(" ")}
+      >
+        {isHuman ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
       </div>
 
-      <div className="msg-body">
+      <div className={`min-w-0 max-w-[85%] space-y-2.5 sm:max-w-[80%] ${isHuman ? "items-end" : ""}`}>
         {/* Tool calls (shown above AI response text) */}
         {tool_calls.length > 0 && (
-          <div className="tool-calls-group">
+          <div className="space-y-2">
             {tool_calls.map((tc, i) => (
               <ToolCallCard key={i} tool={tc} />
             ))}
@@ -310,7 +347,7 @@ export default function ChatMessage({ message }) {
 
         {/* Dedicated File Download Cards */}
         {downloadableFiles.length > 0 && (
-          <div className="chat-file-cards-group">
+          <div className="space-y-2">
             {downloadableFiles.map((file, i) => (
               <FileDownloadCard key={i} file={file} />
             ))}
@@ -319,11 +356,18 @@ export default function ChatMessage({ message }) {
 
         {/* Message text */}
         {content && (
-          <div className={`msg-bubble ${isHuman ? "human" : "ai"}`}>
+          <div
+            className={[
+              "rounded-2xl px-4 py-3.5",
+              isHuman
+                ? "bg-blue-600 text-white shadow-sm shadow-blue-600/20"
+                : "surface-card text-slate-800 dark:text-slate-100",
+            ].join(" ")}
+          >
             {isHuman ? (
-              <span className="msg-text">{content}</span>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed">{content}</p>
             ) : (
-              <div className="prose">
+              <div className="prose max-w-none text-sm leading-relaxed">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm]}
                   components={{
@@ -339,7 +383,7 @@ export default function ChatMessage({ message }) {
                             download
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-download-link"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 no-underline transition-colors hover:bg-blue-100 dark:bg-blue-500/15 dark:text-sky-300 dark:hover:bg-blue-500/25"
                             {...props}
                           >
                             <Download size={13} />

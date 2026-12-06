@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { Send } from 'lucide-react'
-import './ChatInput.css'
 
 export default function ChatInput({ onSend, disabled }) {
   const [value, setValue] = useState('')
@@ -13,7 +12,7 @@ export default function ChatInput({ onSend, disabled }) {
     }
   }, [disabled])
 
-  // Auto-resize textarea height
+  // Auto-resize textarea height up to 180px
   useEffect(() => {
     const ta = textareaRef.current
     if (!ta) return
@@ -39,30 +38,44 @@ export default function ChatInput({ onSend, disabled }) {
   }
 
   return (
-    <div className="chat-input-wrapper">
-      <div className={`chat-input-box ${disabled ? 'disabled' : ''}`}>
-        <textarea
-          ref={textareaRef}
-          className="chat-textarea"
-          value={value}
-          onChange={e => setValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Ketik pesan Anda… (Enter untuk kirim, Shift+Enter untuk baris baru)"
-          disabled={disabled}
-          rows={1}
-        />
-        <button
-          className={`send-btn ${value.trim() && !disabled ? 'active' : ''}`}
-          onClick={handleSend}
-          disabled={!value.trim() || disabled}
-          title="Kirim pesan"
+    <div className="shrink-0 bg-gradient-to-t from-[#f2f5fa] via-[#f2f5fa]/95 to-transparent px-4 pt-3 pb-4 dark:from-[#081224] dark:via-[#081224]/95 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-4xl">
+        <div
+          className={[
+            'composer-card flex items-end gap-2 p-2 transition-all focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/25',
+            disabled ? 'opacity-75' : '',
+          ].join(' ')}
         >
-          <Send size={16} />
-        </button>
+          <label htmlFor="chat-message-input" className="sr-only">
+            Ketik pesan Anda
+          </label>
+          <textarea
+            ref={textareaRef}
+            id="chat-message-input"
+            name="chat_message"
+            className="max-h-[180px] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed dark:text-slate-100 dark:placeholder:text-slate-400"
+            value={value}
+            onChange={e => setValue(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Ketik pesan Anda… (Enter untuk kirim, Shift+Enter untuk baris baru)"
+            disabled={disabled}
+            rows={1}
+          />
+          <button
+            type="button"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs transition-all hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
+            onClick={handleSend}
+            disabled={!value.trim() || disabled}
+            aria-label="Kirim pesan"
+            title="Kirim pesan"
+          >
+            <Send size={16} />
+          </button>
+        </div>
+        <p className="mt-2.5 text-center text-xs text-slate-500 dark:text-slate-400">
+          Asisten AI dapat membuat kesalahan. Verifikasi informasi penting dengan dokumen resmi.
+        </p>
       </div>
-      <p className="chat-input-hint">
-        Asisten AI dapat membuat kesalahan. Verifikasi informasi penting dengan dokumen resmi.
-      </p>
     </div>
   )
 }

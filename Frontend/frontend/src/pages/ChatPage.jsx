@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react'
+import { AlertCircle } from 'lucide-react'
 import MessageList from '../components/chat/MessageList'
 import ChatInput from '../components/chat/ChatInput'
 import { chatService, getErrorMessage } from '../services/api'
-import './ChatPage.css'
 
 /**
  * Normalises the raw message array returned by the backend
@@ -94,10 +94,14 @@ export default function ChatPage({ activeThreadId, onThreadChange }) {
   }, [activeThreadId, loading, onThreadChange])
 
   return (
-    <div className="chat-page">
+    <div className="flex flex-col h-full min-h-0">
       {error && (
-        <div className="chat-error-banner">
-          ⚠️ {error}
+        <div
+          role="alert"
+          className="mx-4 mt-3 flex shrink-0 items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 shadow-2xs dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300 sm:mx-6 lg:mx-8"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
       <MessageList
