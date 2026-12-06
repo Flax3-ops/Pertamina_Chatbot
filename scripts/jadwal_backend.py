@@ -1,6 +1,6 @@
-"""Menentukan minReplicas backend: 1 pada Senin-Jumat 08:00-<18:00 WIB, selain itu 0.
+"""Menentukan minReplicas backend: 1 pada Senin-Jumat 06:50-<19:00 WIB, selain itu 0.
 
-Dipakai workflow .github/workflows/backend-jam-kerja.yml.
+Dipakai workflow cadangan .github/workflows/backend-jam-kerja.yml (penjadwal utama: Azure Logic Apps, lihat deploy/logicapp/README.md).
 Pemakaian: python scripts/jadwal_backend.py [waktu-ISO]   (default: sekarang)
 Waktu tanpa zona dianggap UTC. Mencetak "1" atau "0", dan "WIB: <waktu>" ke stderr.
 """
@@ -8,8 +8,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 WIB = timezone(timedelta(hours=7))
-JAM_BUKA = 8
-JAM_TUTUP = 18
+MENIT_BUKA = 6 * 60 + 50  # 06:50
+MENIT_TUTUP = 19 * 60  # 19:00
 
 
 def to_wib(waktu: datetime) -> datetime:
@@ -20,7 +20,8 @@ def to_wib(waktu: datetime) -> datetime:
 
 def min_replicas(waktu: datetime) -> int:
     w = to_wib(waktu)
-    return 1 if w.weekday() < 5 and JAM_BUKA <= w.hour < JAM_TUTUP else 0
+    menit = w.hour * 60 + w.minute
+    return 1 if w.weekday() < 5 and MENIT_BUKA <= menit < MENIT_TUTUP else 0
 
 
 def main(argv):

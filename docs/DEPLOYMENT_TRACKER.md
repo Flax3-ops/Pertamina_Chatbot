@@ -316,3 +316,19 @@ Gunakan bila HF Spaces tidak cocok. Butuh kartu untuk verifikasi, instance scale
 
 Catatan: token OAuth pertama yang dipakai tidak punya izin Drive (`invalid_scope`), sehingga dibuat ulang
 dengan `prompt=consent`. Jika consent screen masih *Testing*, refresh token kedaluwarsa 7 hari.
+
+---
+
+## Penjadwal jam kerja backend: Azure Logic Apps (2026-12-06)
+
+Pengganti utama workflow GitHub `backend-jam-kerja.yml` (sering molor hingga 6 jam). Workflow GitHub
+tetap ada sebagai cadangan dengan jam yang sama.
+
+- Logic App Consumption di `indonesiacentral`, resource group `pertamina-chatbot-rg`:
+  `pertamina-backend-nyala` (Senin-Jumat 06:50 WIB, min replica 1) dan `pertamina-backend-mati`
+  (Senin-Jumat 19:00 WIB, min replica 0). Zona waktu `SE Asia Standard Time`. Hari libur nasional diabaikan.
+- Hanya mengubah `properties.template` (tanpa `configuration`, jadi secret aman). Bila sudah sesuai, tidak ada perubahan.
+- Identity: system-assigned, Contributor hanya pada Container App `pertamina-backend`.
+- Template dan cara deploy, uji manual, nonaktifkan, hapus: `deploy/logicapp/README.md`.
+- Biaya: Consumption ditagih per eksekusi action; sekitar 2 run/hari x 2-3 action, jauh di bawah USD 0,01 per bulan.
+- Pantau: run pertama Senin 06:50 WIB (lihat Run history di portal) dan state Succeeded.
