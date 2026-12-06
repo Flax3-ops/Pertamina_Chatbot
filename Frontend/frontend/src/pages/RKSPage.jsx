@@ -1,9 +1,17 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, CheckCircle, Download, ExternalLink, Loader2, Paperclip, Send, X, ArrowRight } from 'lucide-react'
-import { rksComposeService, rksService, getErrorMessage } from '../services/api'
+import { rksComposeService, rksService, resumeJob, isAbortError, getErrorMessage } from '../services/api'
 import { JobProgress, JobError } from '../components/JobStatus'
+import {
+  useSessionState, useJobAbort, loadActiveJob, saveActiveJob, clearActiveJob, clearSessionPage,
+} from '../hooks/useSessionState'
 import './FormPage.css'
+
+// Kunci sessionStorage halaman ini (lihat hooks/useSessionState.js).
+const PAGE = 'rks'
+const NO_FILES = []
+const REVISE_JOB_LOST = 'Server sempat dimulai ulang sehingga proses revisi terhenti. Silakan kirim ulang instruksi revisi.'
 
 const CSMS_OPTIONS = ['Tinggi', 'Sedang', 'Rendah']
 const GOLONGAN_OPTIONS = ['Kecil', 'Menengah', 'Besar']
@@ -91,40 +99,75 @@ function ChapterPreview({ content }) {
 export default function RKSPage() {
   const navigate = useNavigate()
   const fileInput = useRef(null)
-  const [judul, setJudul] = useState('')
-  const [csms, setCsms] = useState('')
-  const [golongan, setGolongan] = useState('')
-  const [files, setFiles] = useState([])
-  const [loading, setLoading] = useState(false)
+  const beginJob = useJobAbort()
+  // Form dan hasil tersimpan di sessionStorage; loading/error/progres sengaja tidak.
+  const [judul, setJudul] = useSessionState(PAGE, 'judul', '')
+  const [csms, setCsms] = useSessionState(PAGE, 'csms', '')
+  const [golongan, setGolongan] = useSessionState(PAGE, 'golongan', '')
+  const [files, setFiles] = useState([]) // objek File tidak dapat diserialisasi: hanya di memori
+  const [fileMeta, setFileMeta] = useSessionState(PAGE, 'fileMeta', NO_FILES) // [{name, size}] pengingat pilih ulang
+  const [loading, setLoading] = useState(() => Boolean(loadActiveJob(PAGE)))
   const [error, setError] = useState(null)
   const [canRetry, setCanRetry] = useState(false)
   const [jobInfo, setJobInfo] = useState(null)
-  const [result, setResult] = useState(null)
-  const [tab, setTab] = useState('bab')
-  const [instruksi, setInstruksi] = useState('')
+  const [result, setResult] = useSessionState(PAGE, 'result', null)
+  const [tab, setTab] = useSessionState(PAGE, 'tab', 'bab')
+  const [instruksi, setInstruksi] = useSessionState(PAGE, 'instruksi', '')
   const [lastAction, setLastAction] = useState('compose')
-  const [stale, setStale] = useState(false) // RKS hasil sudah tidak ada di server (revisi 404)
+  const [stale, setStale] = useSessionState(PAGE, 'stale', false) // RKS hasil sudah tidak ada di server (revisi 404)
 
   // B5: tombol lanjut aktif hanya bila 3 field wajib lengkap.
   const formComplete = useMemo(
     () => judul.trim().length >= MIN_JUDUL && CSMS_OPTIONS.includes(csms) && GOLONGAN_OPTIONS.includes(golongan),
     [judul, csms, golongan])
 
+  // fn menerima opts {signal, onProgress, onJobId}: startFn baru (compose/revise) atau resumeJob.
+  // Job aktif dicatat di sessionStorage begitu id diterima, dihapus saat selesai/gagal/job hilang.
+  // Bila komponen unmount (signal dibatalkan): polling berhenti, tanpa setState, job aktif dibiarkan.
   const run = async (action, fn) => {
+    const ac = beginJob()
+    const live = () => !ac.signal.aborted
     setError(null); setCanRetry(false); setJobInfo(null); setLoading(true); setLastAction(action)
     try {
-      const data = await fn()
+      const data = await fn({
+        signal: ac.signal,
+        onProgress: info => { if (live()) setJobInfo(info) },
+        onJobId: id => saveActiveJob(PAGE, { id, action }),
+      })
+      if (!live()) return null
+      clearActiveJob(PAGE)
       if (data?.status === 'gagal') setError(data.message || 'Proses gagal.')
       else return data
     } catch (err) {
+      if (isAbortError(err) || !live()) return null
+      clearActiveJob(PAGE)
       setError(getErrorMessage(err, 'Terjadi kesalahan saat memproses RKS.'))
       if (err?.code === 'rks_missing') setStale(true)
       else setCanRetry(true)
     } finally {
-      setLoading(false); setJobInfo(null)
+      if (live()) { setLoading(false); setJobInfo(null) }
     }
     return null
   }
+
+  const applyResult = (action, data) => {
+    setResult(data)
+    if (action === 'revise') setInstruksi('')
+    else { setStale(false); setTab('bab') }
+  }
+
+  // Kembali ke halaman saat ada job berjalan: lanjutkan pantau, lalu terapkan hasil seperti alur normal.
+  useEffect(() => {
+    const job = loadActiveJob(PAGE)
+    if (!job) return
+    const action = job.action === 'revise' ? 'revise' : 'compose'
+    // Ditunda satu microtask: setState tidak dipanggil sinkron di badan effect.
+    queueMicrotask(() => run(action, opts => resumeJob(job.id, {
+      ...opts,
+      startedAt: job.startedAt,
+      ...(action === 'revise' ? { jobLostMessage: REVISE_JOB_LOST } : {}),
+    })).then(data => { if (data) applyResult(action, data) }))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCompose = async (e) => {
     e?.preventDefault?.()
@@ -135,22 +178,37 @@ export default function RKSPage() {
     body.append('kualifikasi_csms', csms)
     body.append('golongan_usaha', golongan)
     files.forEach(f => body.append('files', f))
-    const data = await run('compose', () => rksComposeService.compose(body, { onProgress: setJobInfo }))
-    if (data) { setResult(data); setStale(false); setTab('bab') }
+    const data = await run('compose', opts => rksComposeService.compose(body, opts))
+    if (data) applyResult('compose', data)
   }
 
   const handleRevise = async (e) => {
     e?.preventDefault?.()
     if (!result || !instruksi.trim() || loading) return
-    const data = await run('revise', () => rksComposeService.revise(result.artifact_id, instruksi.trim(), { onProgress: setJobInfo }))
-    if (data) { setResult(data); setInstruksi('') }
+    const data = await run('revise', opts => rksComposeService.revise(result.artifact_id, instruksi.trim(), opts))
+    if (data) applyResult('revise', data)
+  }
+
+  const updateFiles = (next) => {
+    setFiles(next)
+    setFileMeta(next.length ? next.map(f => ({ name: f.name, size: f.size })) : NO_FILES)
   }
 
   const addFiles = (list) => {
     const incoming = Array.from(list || [])
-    setFiles(prev => [...prev, ...incoming.filter(f => !prev.some(p => p.name === f.name && p.size === f.size))])
+    updateFiles([...files, ...incoming.filter(f => !files.some(p => p.name === f.name && p.size === f.size))])
     if (fileInput.current) fileInput.current.value = ''
   }
+
+  // "Susun RKS Lain": bersihkan juga semua state tersimpan halaman ini.
+  const resetAll = () => {
+    clearSessionPage(PAGE)
+    setResult(null); setInstruksi(''); setError(null); setStale(false)
+    setJudul(''); setCsms(''); setGolongan(''); setTab('bab')
+    setFiles([]); setFileMeta(NO_FILES)
+  }
+
+  const needReselect = files.length === 0 && fileMeta.length > 0
 
   const paket = result?.paket
   const history = result?.riwayat || []
@@ -212,12 +270,18 @@ export default function RKSPage() {
                   <li key={f.name + f.size} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0' }}>
                     <span style={{ flex: 1 }}>{f.name}</span>
                     <button type="button" aria-label={`Hapus ${f.name}`} className="secondary-btn"
-                      style={{ padding: '2px 6px' }} onClick={() => setFiles(files.filter(x => x !== f))}>
+                      style={{ padding: '2px 6px' }} onClick={() => updateFiles(files.filter(x => x !== f))}>
                       <X size={12} />
                     </button>
                   </li>
                 ))}
               </ul>
+            )}
+            {needReselect && (
+              <p className="field-hint" role="status">
+                Dokumen pendukung yang Anda pilih sebelumnya ({fileMeta.map(m => m.name).join(', ')}) tidak tersimpan
+                setelah pindah halaman. Pilih ulang file bila ingin dipakai sebagai referensi.
+              </p>
             )}
             <span className="field-hint">
               RKS mirip atau form evaluasi teknis dipakai sebagai referensi isi (PDF, DOCX, XLSX, CSV, TXT). Boleh lebih dari satu file.
@@ -268,7 +332,7 @@ export default function RKSPage() {
               Generate Dokumen Tender &amp; Rancangan Kontrak <ArrowRight size={15} />
             </button>
             <button type="button" className="secondary-btn" disabled={loading}
-              onClick={() => { setResult(null); setInstruksi(''); setError(null); setStale(false) }}>
+              onClick={resetAll}>
               Susun RKS Lain
             </button>
           </div>
