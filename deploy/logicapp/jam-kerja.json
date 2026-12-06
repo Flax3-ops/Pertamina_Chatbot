@@ -1,0 +1,105 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "Logic App (Consumption) yang mengatur minReplicas Container App pada jadwal mingguan. Satu template = satu Logic App; deploy dua kali (nyala dan mati) dengan file parameter berbeda."
+  },
+  "parameters": {
+    "logicAppName": { "type": "string" },
+    "containerAppName": { "type": "string", "defaultValue": "pertamina-backend" },
+    "targetMinReplicas": { "type": "int", "allowedValues": [0, 1] },
+    "hour": { "type": "int" },
+    "minute": { "type": "int" },
+    "timeZone": { "type": "string", "defaultValue": "SE Asia Standard Time" },
+    "location": { "type": "string", "defaultValue": "[resourceGroup().location]" },
+    "apiVersion": { "type": "string", "defaultValue": "2024-03-01" }
+  },
+  "variables": {
+    "appUri": "[concat('https://management.azure.com', resourceId('Microsoft.App/containerApps', parameters('containerAppName')), '?api-version=', parameters('apiVersion'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('logicAppName')]",
+      "location": "[parameters('location')]",
+      "identity": { "type": "SystemAssigned" },
+      "properties": {
+        "state": "Enabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "target": { "type": "int", "defaultValue": "[parameters('targetMinReplicas')]" },
+            "appUri": { "type": "string", "defaultValue": "[variables('appUri')]" }
+          },
+          "triggers": {
+            "Recurrence": {
+              "type": "Recurrence",
+              "recurrence": {
+                "frequency": "Week",
+                "interval": 1,
+                "timeZone": "[parameters('timeZone')]",
+                "schedule": {
+                  "weekDays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+                  "hours": ["[string(parameters('hour'))]"],
+                  "minutes": ["[parameters('minute')]"]
+                }
+              }
+            }
+          },
+          "actions": {
+            "Get_app": {
+              "type": "Http",
+              "runAfter": {},
+              "inputs": {
+                "method": "GET",
+                "uri": "@parameters('appUri')",
+                "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" }
+              }
+            },
+            "Cek_perlu_ubah": {
+              "type": "If",
+              "runAfter": { "Get_app": ["Succeeded"] },
+              "expression": {
+                "and": [
+                  { "equals": [ "@coalesce(body('Get_app')?['properties']?['template']?['scale']?['minReplicas'], 0)", "@parameters('target')" ] }
+                ]
+              },
+              "actions": {
+                "Tanpa_perubahan": {
+                  "type": "Compose",
+                  "runAfter": {},
+                  "inputs": "Sudah sesuai, tidak ada perubahan"
+                }
+              },
+              "else": {
+                "actions": {
+                  "Ubah_minReplicas": {
+                    "type": "Http",
+                    "runAfter": {},
+                    "inputs": {
+                      "method": "PATCH",
+                      "uri": "@parameters('appUri')",
+                      "headers": { "Content-Type": "application/json" },
+                      "body": {
+                        "properties": {
+                          "template": "@setProperty(body('Get_app')?['properties']?['template'], 'scale', setProperty(body('Get_app')?['properties']?['template']?['scale'], 'minReplicas', parameters('target')))"
+                        }
+                      },
+                      "authentication": { "type": "ManagedServiceIdentity", "audience": "https://management.azure.com/" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "outputs": {}
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "principalId": { "type": "string", "value": "[reference(resourceId('Microsoft.Logic/workflows', parameters('logicAppName')), '2019-05-01', 'Full').identity.principalId]" }
+  }
+}
