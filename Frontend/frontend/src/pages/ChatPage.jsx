@@ -9,16 +9,32 @@ import './ChatPage.css'
  * into the shape our ChatMessage component expects:
  *   { role: 'human' | 'ai', content: string, tool_calls: [] }
  */
+function isToolErrorOutput(output) {
+  if (!output) return false
+  if (typeof output === 'object') {
+    return output.status === 'gagal' || output.status === 'error' || Boolean(output.error)
+  }
+  const str = String(output)
+  return /"status"\s*:\s*"(?:gagal|error)"/i.test(str) || /"error"\s*:/i.test(str)
+}
+
 function normaliseMessages(raw = []) {
   return raw.map(msg => {
     const role = msg.role ?? (msg.type === 'human' ? 'human' : 'ai')
     const content = msg.content ?? ''
-    const tool_calls = (msg.tool_calls ?? []).map(tc => ({
-      name: tc.name ?? tc.tool ?? '',
-      input: tc.args ?? tc.input ?? {},
-      output: tc.output ?? null,
-      status: tc.status ?? (tc.output != null ? 'done' : 'running'),
-    }))
+    const tool_calls = (msg.tool_calls ?? []).map(tc => {
+      const output = tc.output ?? null
+      let status = tc.status ?? (output != null ? 'done' : 'running')
+      if (isToolErrorOutput(output)) {
+        status = 'error'
+      }
+      return {
+        name: tc.name ?? tc.tool ?? '',
+        input: tc.args ?? tc.input ?? {},
+        output,
+        status,
+      }
+    })
     return { role, content, tool_calls }
   })
 }

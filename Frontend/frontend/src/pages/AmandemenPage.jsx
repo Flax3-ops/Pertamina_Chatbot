@@ -152,9 +152,9 @@ export default function AmandemenPage() {
         mpa_tanggal: ctx.mpa_tanggal || prev.mpa_tanggal,
         durasi_kontrak_hari: ctx.durasi_kontrak_hari || prev.durasi_kontrak_hari,
         tanggal_akhir_kontrak: ctx.tanggal_akhir_kontrak || prev.tanggal_akhir_kontrak,
-        lingkup_pekerjaan: ctx.lingkup_pekerjaan || prev.lingkup_pekerjaan,
-        tambahan_pekerjaan: ctx.tambahan_pekerjaan || prev.tambahan_pekerjaan,
-        dasar_dokumen_text: Array.isArray(ctx.dasar_dokumen) ? ctx.dasar_dokumen.join('\n') : prev.dasar_dokumen_text,
+        lingkup_pekerjaan: ctx.lingkup_pekerjaan ?? (contractId === 'template_ikn' ? DEFAULT_FORM.lingkup_pekerjaan : ''),
+        tambahan_pekerjaan: ctx.tambahan_pekerjaan ?? (contractId === 'template_ikn' ? DEFAULT_FORM.tambahan_pekerjaan : ''),
+        dasar_dokumen_text: Array.isArray(ctx.dasar_dokumen) ? ctx.dasar_dokumen.join('\n') : (contractId === 'template_ikn' ? prev.dasar_dokumen_text : ''),
       }))
     } catch (err) {
       setError(getErrorMessage(err, 'Gagal memuat konteks kontrak acuan.'))
@@ -236,7 +236,7 @@ export default function AmandemenPage() {
         tanggal_akhir_kontrak: form.tanggal_akhir_kontrak.trim(),
         lingkup_pekerjaan: form.lingkup_pekerjaan.trim(),
         tambahan_pekerjaan: form.tambahan_pekerjaan?.trim() || null,
-        dasar_dokumen: dasarList.length > 0 ? dasarList : null,
+        dasar_dokumen: dasarList,
       }
 
       const res = await amendmentService.generate(payload)
@@ -251,6 +251,20 @@ export default function AmandemenPage() {
       if (mountedRef.current) setGenerating(false)
     }
   }
+
+  const isValidNumber = (val) =>
+    val !== '' && val !== null && val !== undefined && !Number.isNaN(Number(val)) && Number(val) >= 0
+
+  const formComplete = Boolean(
+    form.project_name?.trim() &&
+    form.contract_ref?.trim() &&
+    form.contract_date?.trim() &&
+    form.contractor_name?.trim() &&
+    isValidNumber(form.nilai_pekerjaan_baru) &&
+    isValidNumber(form.mpp_hari) &&
+    isValidNumber(form.mpl_hari) &&
+    isValidNumber(form.mpa_hari)
+  )
 
   const formatRupiah = (val) => {
     const num = Number(val) || 0
@@ -544,8 +558,33 @@ export default function AmandemenPage() {
 
           {/* Section 4: Dokumen Acuan & Lingkup (Lampiran G-II & B-I) */}
           <div className="form-section-title">
-            <Calendar size={16} /> 5. Dokumen Pengadaan & Negosiasi (Lampiran G-II)
+            <Calendar size={16} /> 5. Dokumen Pengadaan & Negosiasi (Lampiran G-II & B-I)
           </div>
+          <FieldGroup
+            label="Klausul Lingkup Pekerjaan Utama"
+            hint="Klausul ruang lingkup pekerjaan utama pada Pokok-Pokok Kontrak / Lampiran B-I."
+          >
+            <textarea
+              className="field-input field-textarea"
+              rows={3}
+              value={form.lingkup_pekerjaan}
+              onChange={e => setField('lingkup_pekerjaan', e.target.value)}
+            />
+          </FieldGroup>
+
+          <FieldGroup
+            label="Tambahan / Perubahan Lingkup Pekerjaan (Opsional)"
+            hint="Kosongkan jika tidak ada penambahan ruang lingkup pekerjaan."
+          >
+            <textarea
+              className="field-input field-textarea"
+              rows={3}
+              value={form.tambahan_pekerjaan}
+              onChange={e => setField('tambahan_pekerjaan', e.target.value)}
+              placeholder="Kosongkan jika tidak ada penambahan lingkup pekerjaan"
+            />
+          </FieldGroup>
+
           <FieldGroup
             label="Dasar Dokumen Perubahan (Satu per baris)"
             hint="Daftar surat penawaran kontraktor, notulen war room, risalah rapat pembahasan, dan berita acara klarifikasi/negosiasi."
@@ -561,7 +600,7 @@ export default function AmandemenPage() {
           <button
             type="submit"
             className="primary-btn"
-            disabled={generating || !form.project_name || !form.contract_ref}
+            disabled={generating || !formComplete}
             style={{ marginTop: 8 }}
           >
             {generating ? (
@@ -573,6 +612,11 @@ export default function AmandemenPage() {
               '🚀 Generate Dokumen Amandemen'
             )}
           </button>
+          {!formComplete && (
+            <p className="field-hint" style={{ marginTop: 8 }}>
+              Lengkapi seluruh kolom wajib bertanda * dengan nilai yang valid sebelum menyusun dokumen.
+            </p>
+          )}
         </form>
       )}
 

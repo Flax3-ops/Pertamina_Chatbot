@@ -15,8 +15,9 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
     """
     project_name = contract_record.get("project_name", "").strip() or "Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara"
     docx_bytes = contract_record.get("docx", b"")
+    is_template_ikn = contract_record.get("id") == "template_ikn"
 
-    contract_ref = ""
+    contract_ref = (contract_record.get("contract_ref") or "").strip()
     company_rep = ""
     company_title = ""
     contractor_name = ""
@@ -36,12 +37,47 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
                 if cand and "[" not in cand and "…" not in cand:
                     contract_ref = cand
 
-            # Cari kontraktor / mitra jika ada
-            m_kontraktor = re.search(r"(?:DENGAN|Kontraktor|Penyedia)\s*:\s*([^\n\r]+)", full_text, re.IGNORECASE)
-            if m_kontraktor:
-                cand = m_kontraktor.group(1).strip()
-                if cand and len(cand) > 3 and "[" not in cand:
+            # Cari kontraktor / mitra jika ada (hanya badan usaha valid, bukan baris risiko CSMS/placeholder)
+            entity_prefix_re = re.compile(
+                r"^(?:PT\.?|CV\.?|Koperasi|Konsorsium|UD\.?|Firma|Perum|Yayasan)\b",
+                re.IGNORECASE,
+            )
+            csms_noise_re = re.compile(r"\b(?:csms|risiko|tinggi|sedang|rendah|sesuai tingkat)\b", re.IGNORECASE)
+
+            for m_k in re.finditer(
+                r"(?:^|\n)\s*(?:PIHAK\s+KEDUA|DENGAN|Kontraktor|Penyedia)\s*:\s*([^\n\r]+)",
+                full_text,
+                re.IGNORECASE,
+            ):
+                cand = m_k.group(1).strip()
+                if (
+                    cand
+                    and len(cand) > 3
+                    and "[" not in cand
+                    and "]" not in cand
+                    and "…" not in cand
+                    and not csms_noise_re.search(cand)
+                    and entity_prefix_re.match(cand)
+                ):
                     contractor_name = cand
+                    break
+
+            if not contractor_name:
+                m_pihak2 = re.search(
+                    r"(?:PIHAK\s+KEDUA|DENGAN)\b[^\n]*\n+\s*((?:PT\.?|CV\.?|Koperasi|Konsorsium)\s+[^\n\r,;]+)",
+                    full_text,
+                    re.IGNORECASE,
+                )
+                if m_pihak2:
+                    cand = m_pihak2.group(1).strip()
+                    if (
+                        cand
+                        and "[" not in cand
+                        and "]" not in cand
+                        and "…" not in cand
+                        and not csms_noise_re.search(cand)
+                    ):
+                        contractor_name = cand
 
             # Cari nominal harga jika ada
             m_harga = re.search(r"Rp\s*([\d\.,]+)", full_text)
@@ -56,9 +92,19 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
 
     today_str = datetime.now().strftime("%d %B %Y").replace("January", "Januari").replace("February", "Februari").replace("March", "Maret").replace("May", "Mei").replace("June", "Juni").replace("July", "Juli").replace("August", "Agustus").replace("October", "Oktober").replace("December", "Desember")
 
+    default_contract_ref = "SP-068/PND900000/2024-S0" if is_template_ikn else (contract_record.get("contract_filename") or "")
+    tambahan_pekerjaan_default = (
+        "3. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR Pengadaan 1 (Satu) Unit Pompa PMK Kap. 3000 GPM "
+        "di IT Balikpapan dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B KONTRAK dengan penambahan "
+        "terdapat dalam Lampiran B-I AMENDEMEN II dan harus diselesaikan sesuai dengan jadwal yang diuraikan dalam "
+        "Lampiran D-I AMENDEMEN II (“PEKERJAAN”)."
+        if is_template_ikn
+        else ""
+    )
+
     return {
         "project_name": project_name,
-        "contract_ref": contract_ref or "SP-068/PND900000/2024-S0",
+        "contract_ref": contract_ref or default_contract_ref,
         "contract_date": "25 April 2024",
         "amendment_level": "Amendemen II",
         "tanggal_amendemen": today_str,
@@ -87,12 +133,7 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
             f"2. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR adalah {project_name} "
             f"dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B-I AMENDEMEN II."
         ),
-        "tambahan_pekerjaan": (
-            "3. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR Pengadaan 1 (Satu) Unit Pompa PMK Kap. 3000 GPM "
-            "di IT Balikpapan dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B KONTRAK dengan penambahan "
-            "terdapat dalam Lampiran B-I AMENDEMEN II dan harus diselesaikan sesuai dengan jadwal yang diuraikan dalam "
-            "Lampiran D-I AMENDEMEN II (“PEKERJAAN”)."
-        ),
+        "tambahan_pekerjaan": tambahan_pekerjaan_default,
         "dasar_dokumen": [
             f"Surat KONTRAKTOR kepada PERUSAHAAN No.10150.S/DPPU-IKN/PGAS/XI/2025 tanggal 21 November 2025 perihal Revisi Penawaran Harga dan Waktu pada {project_name};",
             f"Notulen Rapat No.NR-794/PND95C000/2025-S5 tanggal 13 Oktober 2025 perihal War Room dan Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",

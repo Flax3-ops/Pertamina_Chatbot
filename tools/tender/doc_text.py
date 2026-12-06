@@ -122,6 +122,16 @@ def detect_format(filename: str, raw: bytes) -> str:
     return "unknown"
 
 
+_XML_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def sanitize_xml_text(text: str) -> str:
+    """Hapus karakter kontrol XML yang tidak valid, tetap pertahankan \\t, \\n, \\r."""
+    if not text:
+        return text
+    return _XML_CONTROL_CHAR_RE.sub("", text)
+
+
 def _decode(raw: bytes) -> str:
     for encoding in ("utf-8-sig", "cp1252", "latin-1"):
         try:
@@ -267,6 +277,11 @@ def read_document(filename: str, raw: bytes) -> Dict[str, Any]:
     except Exception as exc:
         result["skip_reason"] = f"Gagal membaca teks: {exc}"
         return result
+    result["text"] = sanitize_xml_text(result["text"])
+    result["tables"] = [
+        (label, [[sanitize_xml_text(cell) if isinstance(cell, str) else cell for cell in row] for row in rows])
+        for label, rows in result["tables"]
+    ]
     if not re.sub(r"\s+", "", result["text"]):
         result["skip_reason"] = result["skip_reason"] or (
             "Dokumen tidak memiliki teks terbaca (kemungkinan scan/gambar murni)")

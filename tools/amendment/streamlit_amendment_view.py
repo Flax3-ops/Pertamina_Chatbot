@@ -219,14 +219,13 @@ def render_amendment_generator_page() -> None:
             try:
                 docx_bytes = build_amendment_docx(params_to_build)
                 amend_archive = AmendmentArchive()
-                amend_id = amend_archive.save(
+                amend_id, filename = amend_archive.save(
                     project_name=project_name.strip(),
                     amendment_level=amendment_level.strip(),
                     amendment_docx=docx_bytes,
                     contract_draft_id=selected_contract_id,
                     metadata=params_to_build,
                 )
-                filename = f"{amendment_level.replace(' ', '_')}_{project_name[:25].strip().replace(' ', '_')}_{amend_id[:8]}.docx"
                 st.session_state["last_generated_amendment"] = {
                     "id": amend_id,
                     "filename": filename,

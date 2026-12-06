@@ -15,11 +15,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from tools.tender.contract_archive import ContractArchive
-from tools.amendment.archive import AmendmentArchive
+from tools.amendment.archive import AmendmentArchive, build_amendment_filename
 from tools.amendment.builder import build_amendment_docx
 from tools.amendment.extractor import extract_context_from_contract
 
@@ -127,9 +127,10 @@ def generate_amendment(payload: AmendmentGenerateRequest):
         docx_bytes = build_amendment_docx(params)
 
         amend_id = ""
+        filename = ""
         try:
             archive = AmendmentArchive()
-            amend_id = archive.save(
+            amend_id, filename = archive.save(
                 project_name=payload.project_name,
                 amendment_level=payload.amendment_level,
                 amendment_docx=docx_bytes,
@@ -140,10 +141,7 @@ def generate_amendment(payload: AmendmentGenerateRequest):
             # Fallback if DB is unavailable: generate random ID and save file to disk
             from uuid import uuid4
             amend_id = uuid4().hex
-
-        clean_proj = re.sub(r"[^\w\s-]", "", payload.project_name).strip()[:25].replace(" ", "_")
-        clean_lvl = payload.amendment_level.replace(" ", "_")
-        filename = f"{clean_lvl}_{clean_proj}_{amend_id[:8]}.docx"
+            filename = build_amendment_filename(payload.project_name, payload.amendment_level, amend_id)
 
         # Ensure saved to ./output directory
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -184,6 +182,16 @@ def download_amendment_docx(filename: str):
         if candidates:
             file_path = candidates[0]
         else:
+            try:
+                record = AmendmentArchive().get_by_filename(safe_filename)
+            except Exception:
+                record = None
+            if record and record.get("docx"):
+                return Response(
+                    content=record["docx"],
+                    media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'},
+                )
             raise HTTPException(status_code=404, detail=f"File amandemen {safe_filename} tidak ditemukan.")
 
     return FileResponse(

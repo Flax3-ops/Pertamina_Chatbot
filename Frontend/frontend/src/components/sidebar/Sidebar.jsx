@@ -39,6 +39,7 @@ export default function Sidebar({
   error,
   collapsed,
   onToggleCollapse,
+  onCloseMobile,
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -49,6 +50,7 @@ export default function Sidebar({
     e.preventDefault();
     onNewChat();
     navigate("/");
+    onCloseMobile?.();
   };
 
   const startRename = (thread, e) => {
@@ -69,7 +71,20 @@ export default function Sidebar({
         {!collapsed && (
           <div
             className="sidebar-brand"
-            onClick={() => navigate("/")}
+            role="button"
+            tabIndex={0}
+            aria-label="Beranda ITeC"
+            onClick={() => {
+              navigate("/");
+              onCloseMobile?.();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                navigate("/");
+                onCloseMobile?.();
+              }
+            }}
             style={{ cursor: "pointer" }}
           >
             <span className="brand-logo">
@@ -86,6 +101,7 @@ export default function Sidebar({
           className="collapse-btn"
           onClick={onToggleCollapse}
           title={collapsed ? "Buka sidebar" : "Tutup sidebar"}
+          aria-label={collapsed ? "Buka sidebar" : "Tutup sidebar"}
         >
           {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
         </button>
@@ -96,6 +112,8 @@ export default function Sidebar({
         className={`new-chat-btn ${collapsed ? "icon-only" : ""}`}
         onClick={handleNewChatClick}
         title="Percakapan Baru"
+        aria-label="Percakapan Baru"
+        data-tooltip={collapsed ? "Percakapan Baru" : undefined}
       >
         <Plus size={16} />
         {!collapsed && <span>Percakapan Baru</span>}
@@ -108,8 +126,13 @@ export default function Sidebar({
           <button
             key={path}
             className={`nav-item ${location.pathname === path ? "active" : ""} ${collapsed ? "icon-only" : ""}`}
-            onClick={() => navigate(path)}
-            title={collapsed ? label : undefined}
+            onClick={() => {
+              navigate(path);
+              onCloseMobile?.();
+            }}
+            title={label}
+            aria-label={label}
+            data-tooltip={collapsed ? label : undefined}
           >
             <Icon size={16} />
             {!collapsed && <span>{label}</span>}
@@ -140,10 +163,23 @@ export default function Sidebar({
             {threads.map((thread) => (
               <div
                 key={thread.id}
+                role="button"
+                tabIndex={0}
+                aria-label={thread.title}
                 className={`thread-item ${thread.id === activeThreadId ? "active" : ""}`}
                 onClick={() => {
                   onSelectThread(thread.id);
                   navigate("/");
+                  onCloseMobile?.();
+                }}
+                onKeyDown={(e) => {
+                  if (renamingId === thread.id) return;
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectThread(thread.id);
+                    navigate("/");
+                    onCloseMobile?.();
+                  }
                 }}
               >
                 <MessageSquare size={13} className="thread-icon" />
@@ -168,6 +204,7 @@ export default function Sidebar({
                     className="thread-action-btn"
                     onClick={(e) => startRename(thread, e)}
                     title="Rename"
+                    aria-label="Rename"
                   >
                     <Pencil size={11} />
                   </button>
@@ -178,6 +215,7 @@ export default function Sidebar({
                       onDeleteThread(thread.id);
                     }}
                     title="Hapus"
+                    aria-label="Hapus"
                   >
                     <Trash2 size={11} />
                   </button>

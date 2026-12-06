@@ -23,6 +23,7 @@ from docx.shared import Cm, Pt
 from docx.table import _Cell
 
 from . import placeholders as ph
+from .doc_text import sanitize_xml_text
 
 FONT = "Arial"
 STANDARD_TEXT_NOTE = ("Teks standar (draf sementara). Tinjau oleh fungsi Legal sebelum dipakai; "
@@ -69,7 +70,7 @@ def _para(doc, text: str = "", *, size: float = 10, bold: bool = False, italic: 
         p.alignment = align
     if page_break_before:
         pf.page_break_before = True
-    run = p.add_run(text)
+    run = p.add_run(sanitize_xml_text(text))
     run.font.name, run.font.size = FONT, Pt(size)
     run.bold, run.italic = bold, italic
     return p
@@ -95,7 +96,7 @@ def _table(doc, rows: List[List[str]], widths: Optional[List[float]] = None, hea
         for c, (tc, value) in enumerate(zip(tr.tc_lst, row)):
             if widths:
                 tc.width = Cm(widths[c])
-            run = _Cell(tc, table).paragraphs[0].add_run(str(value))
+            run = _Cell(tc, table).paragraphs[0].add_run(sanitize_xml_text(str(value)))
             run.font.name, run.font.size = FONT, Pt(9.5)
             run.bold = header and r == 0
     _para(doc, "", after=4)

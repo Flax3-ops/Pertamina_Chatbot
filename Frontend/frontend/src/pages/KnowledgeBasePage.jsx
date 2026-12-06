@@ -329,10 +329,14 @@ export default function KnowledgeBasePage() {
         <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <form onSubmit={handleSaveConfig} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <div style={{ flex: 1, minWidth: 260 }}>
-              <label style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6, display: 'block' }}>
+              <label
+                htmlFor="kb-folder-id"
+                style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 6, display: 'block' }}
+              >
                 Google Drive Folder ID atau URL Folder
               </label>
               <input
+                id="kb-folder-id"
                 type="text"
                 className="field-input"
                 style={{ width: '100%', padding: '9px 12px' }}
@@ -476,6 +480,7 @@ export default function KnowledgeBasePage() {
               <input
                 type="text"
                 placeholder="Cari nama dokumen..."
+                aria-label="Cari nama dokumen"
                 className="kb-search-input"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}

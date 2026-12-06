@@ -127,6 +127,8 @@ function FileDownloadCard({ file }) {
       <a
         href={apiUrl(file.url)}
         download={file.name}
+        target="_blank"
+        rel="noreferrer"
         className="chat-file-download-btn"
         title={`Unduh ${file.name}`}
       >
@@ -139,13 +141,20 @@ function FileDownloadCard({ file }) {
 
 // ── Helper to extract generated files from tool calls and markdown ────────────
 
+const DOC_GEN_TOOLS = new Set([
+  "convert_pdf_to_docx",
+  "create_rks_document",
+  "generate_amendment_document",
+]);
+
 function extractDownloadableFiles(tool_calls = [], content = "") {
   const files = [];
   const seenUrls = new Set();
+  let hasSuccessfulDocTool = false;
 
   // 1. Scan tool_calls outputs (convert_pdf_to_docx, create_rks_document, etc.)
   for (const tc of tool_calls) {
-    if (!tc.output) continue;
+    if (!tc.output || tc.status === "error") continue;
     let parsed = null;
     if (typeof tc.output === "object") {
       parsed = tc.output;
@@ -157,31 +166,59 @@ function extractDownloadableFiles(tool_calls = [], content = "") {
         const docxMatch = tc.output.match(/([a-zA-Z0-9_\-.\s]+\.docx)/i);
         if (docxMatch) {
           const fn = docxMatch[1].trim();
-          const url = `/api/download/${encodeURIComponent(fn)}`;
+          const url =
+            tc.name === "generate_amendment_document"
+              ? `/api/amendment/download/${encodeURIComponent(fn)}`
+              : `/api/download/${encodeURIComponent(fn)}`;
           if (!seenUrls.has(url)) {
             seenUrls.add(url);
             files.push({
               name: fn,
               url,
               type: "docx",
-              label: "Dokumen Hasil Konversi Word",
+              label:
+                tc.name === "generate_amendment_document"
+                  ? "Dokumen Amandemen Kontrak"
+                  : "Dokumen Hasil Konversi Word",
             });
+          }
+          if (DOC_GEN_TOOLS.has(tc.name)) {
+            hasSuccessfulDocTool = true;
           }
         }
       }
     }
 
     if (parsed) {
-      if (parsed.download_url && parsed.filename) {
-        if (!seenUrls.has(parsed.download_url)) {
-          seenUrls.add(parsed.download_url);
+      if (parsed.status === "gagal" || parsed.status === "error" || parsed.error) {
+        continue;
+      }
+
+      if (DOC_GEN_TOOLS.has(tc.name)) {
+        hasSuccessfulDocTool = true;
+      }
+
+      const isAmendment = tc.name === "generate_amendment_document";
+
+      if (parsed.filename) {
+        const url =
+          parsed.download_url &&
+          (!isAmendment || parsed.download_url.includes("/api/amendment/download/"))
+            ? parsed.download_url
+            : isAmendment
+              ? `/api/amendment/download/${encodeURIComponent(parsed.filename)}`
+              : `/api/download/${encodeURIComponent(parsed.filename)}`;
+        if (!seenUrls.has(url)) {
+          seenUrls.add(url);
           files.push({
             name: parsed.filename,
-            url: parsed.download_url,
-            type: parsed.filename.toLowerCase().endsWith(".pdf")
-              ? "pdf"
-              : "docx",
-            label: parsed.title || "Dokumen Hasil Konversi Word",
+            url,
+            type: parsed.filename.toLowerCase().endsWith(".pdf") ? "pdf" : "docx",
+            label:
+              parsed.title ||
+              (isAmendment
+                ? "Dokumen Amandemen Kontrak"
+                : "Dokumen Hasil Konversi Word"),
           });
         }
       } else if (parsed.artifact_id) {
@@ -195,39 +232,30 @@ function extractDownloadableFiles(tool_calls = [], content = "") {
             label: "Draf Dokumen RKS Pertamina",
           });
         }
-      } else if (parsed.filename) {
-        const url = `/api/download/${encodeURIComponent(parsed.filename)}`;
-        if (!seenUrls.has(url)) {
-          seenUrls.add(url);
-          files.push({
-            name: parsed.filename,
-            url,
-            type: parsed.filename.toLowerCase().endsWith(".pdf")
-              ? "pdf"
-              : "docx",
-            label: parsed.title || "Dokumen Hasil Konversi Word",
-          });
-        }
       }
     }
   }
 
   // 2. Scan Markdown content for links pointing to generated files
-  const linkRegex =
-    /\[([^\]]+)\]\(((\/api\/(?:download|rks|tender\/download)[^\)]+)|[^\)]+\.(?:docx|pdf))\)/gi;
-  let match;
-  while ((match = linkRegex.exec(content)) !== null) {
-    const label = match[1];
-    const url = match[2];
-    if (!seenUrls.has(url)) {
-      seenUrls.add(url);
-      const name = url.split("/").pop() || label;
-      files.push({
-        name,
-        url,
-        type: url.toLowerCase().endsWith(".pdf") ? "pdf" : "docx",
-        label,
-      });
+  // Only add markdown links when a document-generation/conversion tool succeeded
+  // to avoid fake download cards from LLM hallucinations.
+  if (hasSuccessfulDocTool) {
+    const linkRegex =
+      /\[([^\]]+)\]\(((\/api\/(?:download|rks|tender\/download|amendment\/download)[^\)]+)|[^\)]+\.(?:docx|pdf))\)/gi;
+    let match;
+    while ((match = linkRegex.exec(content)) !== null) {
+      const label = match[1];
+      const url = match[2];
+      if (!seenUrls.has(url)) {
+        seenUrls.add(url);
+        const name = url.split("/").pop() || label;
+        files.push({
+          name,
+          url,
+          type: url.toLowerCase().endsWith(".pdf") ? "pdf" : "docx",
+          label,
+        });
+      }
     }
   }
 
@@ -309,6 +337,8 @@ export default function ChatMessage({ message }) {
                           <a
                             href={apiUrl(href)}
                             download
+                            target="_blank"
+                            rel="noreferrer"
                             className="inline-download-link"
                             {...props}
                           >

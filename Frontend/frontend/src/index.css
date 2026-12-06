@@ -18,13 +18,13 @@
   --bg-tool: #0c1e38;
 
   --accent: #ffffff;
-  --accent-blue: #4a90d9;
+  --accent-blue: #2563eb;
   --accent-blue-light: #6aaff0;
-  --accent-blue-dim: rgba(74, 144, 217, 0.15);
+  --accent-blue-dim: rgba(37, 99, 235, 0.2);
 
   --text-primary: #e8f0fe;
   --text-secondary: #94afd4;
-  --text-muted: #5a7ba0;
+  --text-muted: #8aa8cc;
   --text-on-accent: #0a1628;
 
   --border: rgba(74, 144, 217, 0.2);
@@ -83,19 +83,18 @@ body,
 button {
   cursor: pointer;
   border: none;
-  outline: none;
   font-family: inherit;
-  transition: all 0.5s ease;
-}
-
-button:hover {
-  transform: scale(1.1);
+  transition: background var(--transition), color var(--transition), border-color var(--transition), opacity var(--transition);
 }
 
 input,
 textarea {
   font-family: inherit;
-  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-blue-light);
+  outline-offset: 2px;
 }
 
 a {

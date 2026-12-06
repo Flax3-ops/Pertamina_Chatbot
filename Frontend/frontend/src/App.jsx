@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Link } from 'react-router-dom'
+import { Menu } from 'lucide-react'
 import Sidebar from './components/sidebar/Sidebar'
 import ChatPage from './pages/ChatPage'
 import TenderPage from './pages/TenderPage'
@@ -15,7 +16,26 @@ export default function App() {
   const [chatKey, setChatKey] = useState(0)
   const [threadsLoading, setThreadsLoading] = useState(false)
   const [threadsError, setThreadsError] = useState(null)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth <= 768
+  )
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth <= 768
+  )
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth <= 768)
+    }
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  const handleCloseMobileSidebar = useCallback(() => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+      setSidebarCollapsed(true)
+    }
+  }, [])
 
   // Load threads from backend
   const loadThreads = useCallback(async () => {
@@ -71,6 +91,14 @@ export default function App() {
   return (
     <BrowserRouter>
       <div className="app-layout">
+        {isMobile && !sidebarCollapsed && (
+          <div
+            className="sidebar-backdrop"
+            onClick={() => setSidebarCollapsed(true)}
+            aria-hidden="true"
+          />
+        )}
+
         <Sidebar
           threads={threads}
           activeThreadId={activeThreadId}
@@ -82,9 +110,23 @@ export default function App() {
           error={threadsError}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed(c => !c)}
+          onCloseMobile={handleCloseMobileSidebar}
         />
 
         <main className="main-content">
+          <div className="mobile-topbar">
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setSidebarCollapsed(false)}
+              aria-label="Buka menu sidebar"
+              title="Buka menu"
+            >
+              <Menu size={20} />
+            </button>
+            <span className="mobile-topbar-title">ITeC</span>
+          </div>
+
           <Routes>
             <Route
               path="/"
@@ -103,6 +145,21 @@ export default function App() {
               element={<AmandemenPage onSelectThread={handleSelectThread} />}
             />
             <Route path="/knowledge-base" element={<KnowledgeBasePage />} />
+            <Route
+              path="*"
+              element={
+                <div className="not-found-page">
+                  <div className="not-found-code">404</div>
+                  <h1 className="not-found-title">Halaman Tidak Ditemukan (404)</h1>
+                  <p className="not-found-desc">
+                    Halaman yang Anda cari tidak tersedia atau telah dipindahkan.
+                  </p>
+                  <Link to="/" className="not-found-btn">
+                    Kembali ke Beranda
+                  </Link>
+                </div>
+              }
+            />
           </Routes>
         </main>
       </div>

@@ -646,12 +646,29 @@ def download_file(filename: str):
     file_path = OUTPUT_DIR / safe_filename
 
     if not file_path.exists():
-        # Search output directory recursively
-        candidates = list(OUTPUT_DIR.glob(f"**/{safe_filename}"))
-        if candidates:
-            file_path = candidates[0]
+        # Check output/amendments explicitly, then search output directory recursively
+        amend_path = OUTPUT_DIR / "amendments" / safe_filename
+        if amend_path.exists():
+            file_path = amend_path
         else:
-            raise HTTPException(status_code=404, detail=f"File {safe_filename} tidak ditemukan.")
+            candidates = list(OUTPUT_DIR.glob(f"**/{safe_filename}"))
+            if candidates:
+                file_path = candidates[0]
+            elif safe_filename.startswith("Amendemen_"):
+                try:
+                    from fastapi.responses import Response
+                    from tools.amendment.archive import AmendmentArchive
+                    record = AmendmentArchive().get_by_filename(safe_filename)
+                    if record and record.get("docx"):
+                        return Response(
+                            content=record["docx"],
+                            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                            headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'},
+                        )
+                except Exception:
+                    pass
+            if not file_path.exists():
+                raise HTTPException(status_code=404, detail=f"File {safe_filename} tidak ditemukan.")
 
     media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     if safe_filename.lower().endswith(".pdf"):

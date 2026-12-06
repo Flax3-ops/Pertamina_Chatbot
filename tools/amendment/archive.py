@@ -38,6 +38,12 @@ def initialize_amendment_archive(conn) -> None:
     """)
 
 
+def build_amendment_filename(project_name: str, amendment_level: str, amendment_id: str) -> str:
+    clean_proj = re.sub(r"[^\w\s-]", "", project_name).strip()[:30].replace(" ", "_")
+    clean_lvl = amendment_level.replace(" ", "_")
+    return f"{clean_lvl}_{clean_proj}_{amendment_id[:8]}.docx"
+
+
 class AmendmentArchive:
     def __init__(self, owner_token: str = LOCAL_OWNER):
         self.owner_token = owner_token
@@ -68,15 +74,13 @@ class AmendmentArchive:
         contract_draft_id: str | None = None,
         custom_filename: str | None = None,
         metadata: dict | None = None,
-    ) -> str:
+    ) -> tuple[str, str]:
         """Save an amendment snapshot to DB and write a copy to ./output/amendments."""
         if not project_name.strip() or not amendment_docx:
             raise ValueError("Data amandemen tidak lengkap.")
 
         amendment_id = uuid4().hex
-        clean_proj = re.sub(r"[^\w\s-]", "", project_name).strip()[:30].replace(" ", "_")
-        clean_lvl = amendment_level.replace(" ", "_")
-        filename = custom_filename or f"{clean_lvl}_{clean_proj}_{amendment_id[:8]}.docx"
+        filename = custom_filename or build_amendment_filename(project_name, amendment_level, amendment_id)
         sha256 = hashlib.sha256(amendment_docx).hexdigest()
 
         # Save to PostgreSQL
@@ -103,7 +107,7 @@ class AmendmentArchive:
         except Exception:
             pass
 
-        return amendment_id
+        return amendment_id, filename
 
     def list(self, limit: int = 500) -> list[dict]:
         with self._connect() as conn:
@@ -154,4 +158,46 @@ class AmendmentArchive:
             "metadata": row[6] or {},
             "status": row[7],
             "created_at": row[8].isoformat(),
+        }
+
+    def get_by_filename(self, filename: str) -> dict | None:
+        """Lookup an amendment by exact filename or trailing 8-char ID."""
+        safe_name = os.path.basename(filename)
+        with self._connect() as conn:
+            row = conn.execute("""
+                SELECT id, project_name, contract_draft_id, amendment_level,
+                       amendment_filename, amendment_sha256, amendment_docx,
+                       metadata, status, created_at
+                FROM amendment_drafts
+                WHERE amendment_filename = %s AND owner_token = %s
+                ORDER BY created_at DESC LIMIT 1
+            """, (safe_name, self.owner_token)).fetchone()
+            if not row:
+                m_id = re.search(r"_([0-9a-f]{8})\.docx$", safe_name, re.IGNORECASE)
+                if m_id:
+                    short_id = m_id.group(1).lower()
+                    row = conn.execute("""
+                        SELECT id, project_name, contract_draft_id, amendment_level,
+                               amendment_filename, amendment_sha256, amendment_docx,
+                               metadata, status, created_at
+                        FROM amendment_drafts
+                        WHERE id LIKE %s AND owner_token = %s
+                        ORDER BY created_at DESC LIMIT 1
+                    """, (f"{short_id}%", self.owner_token)).fetchone()
+        if not row:
+            return None
+        docx = bytes(row[6])
+        if hashlib.sha256(docx).hexdigest() != row[5]:
+            raise ValueError("Isi dokumen amandemen berubah dan tidak cocok dengan hash arsip.")
+        return {
+            "id": row[0],
+            "project_name": row[1],
+            "contract_draft_id": row[2],
+            "amendment_level": row[3],
+            "amendment_filename": row[4],
+            "amendment_sha256": row[5],
+            "docx": docx,
+            "metadata": row[7] or {},
+            "status": row[8],
+            "created_at": row[9].isoformat(),
         }

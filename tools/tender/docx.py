@@ -27,12 +27,14 @@ from docx.oxml.ns import qn, nsdecls
 from docx.oxml import parse_xml
 
 try:
+    from tools.tender.doc_text import sanitize_xml_text
     from tools.tender.static_content import (
         BAB_II_ARTICLES,
         CSMS_MATRIX_DATA,
         CONTRACT_ARTICLES,
     )
 except ModuleNotFoundError:
+    from .doc_text import sanitize_xml_text
     from .static_content import (
         BAB_II_ARTICLES,
         CSMS_MATRIX_DATA,
@@ -127,7 +129,7 @@ def _escape_xml(text: Any) -> str:
     """Escape special characters for XML attribute and text values."""
     if text is None:
         return ""
-    s = str(text)
+    s = sanitize_xml_text(str(text))
     return (
         s.replace("&", "&amp;")
         .replace("<", "&lt;")
@@ -222,6 +224,7 @@ def _add_paragraph(doc, text: str = "", font_name: str = "Arial", font_size: int
     p.paragraph_format.space_before = Pt(space_before)
     p.paragraph_format.space_after = Pt(space_after)
     p.paragraph_format.line_spacing = 1.15
+    text = sanitize_xml_text(text)
     if text:
         r = p.add_run(text)
         r.font.name = font_name
@@ -403,11 +406,11 @@ def _render_cover_page(doc: Document, tender_data: dict):
                          bottom={"sz": "4", "val": "single", "color": "000000"})
     p_sig0 = c0.paragraphs[0]
     p_sig0.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r0_1 = p_sig0.add_run(pejabat.get("jabatan_1", "Wkl. Fungsi Procurement (Pengadaan)") + "\n")
+    r0_1 = p_sig0.add_run(sanitize_xml_text(pejabat.get("jabatan_1", "Wkl. Fungsi Procurement (Pengadaan)")) + "\n")
     r0_1.font.name = "Arial"
     r0_1.font.size = Pt(10)
     r0_1.font.bold = True
-    r0_2 = p_sig0.add_run(pejabat.get("jabatan_2", "Area Manager Procurement Kalimantan"))
+    r0_2 = p_sig0.add_run(sanitize_xml_text(pejabat.get("jabatan_2", "Area Manager Procurement Kalimantan")))
     r0_2.font.name = "Arial"
     r0_2.font.size = Pt(10)
 
@@ -421,7 +424,7 @@ def _render_cover_page(doc: Document, tender_data: dict):
     p_sig1 = c1.paragraphs[0]
     p_sig1.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_sig1.paragraph_format.space_before = Pt(40)
-    r1 = p_sig1.add_run(pejabat.get("nama", "Rigga Widar Atmagi"))
+    r1 = p_sig1.add_run(sanitize_xml_text(pejabat.get("nama", "Rigga Widar Atmagi")))
     r1.font.name = "Arial"
     r1.font.size = Pt(11)
     r1.font.bold = True
@@ -469,7 +472,7 @@ def _render_divider_page(doc: Document, title_lines: List[str]):
     p = cell.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     for idx, line in enumerate(title_lines):
-        r = p.add_run(line + ("\n\n" if idx < len(title_lines) - 1 else ""))
+        r = p.add_run(sanitize_xml_text(line) + ("\n\n" if idx < len(title_lines) - 1 else ""))
         r.font.name = "Arial"
         r.font.bold = True
         r.font.size = Pt(22 if idx == 0 else 14)
@@ -610,7 +613,7 @@ def _render_bab_i_ketentuan_khusus(doc: Document, tender_data: dict):
         p1.paragraph_format.space_after = Pt(0)
 
         if isinstance(content_val, str):
-            r1 = p1.add_run(content_val)
+            r1 = p1.add_run(sanitize_xml_text(content_val))
             r1.font.name = "Arial"
             r1.font.size = Pt(9.5)
         elif isinstance(content_val, list):
@@ -618,7 +621,7 @@ def _render_bab_i_ketentuan_khusus(doc: Document, tender_data: dict):
                 p = c1.paragraphs[0] if i == 0 else c1.add_paragraph()
                 p.paragraph_format.space_before = Pt(0)
                 p.paragraph_format.space_after = Pt(2)
-                r = p.add_run(str(line))
+                r = p.add_run(sanitize_xml_text(str(line)))
                 r.font.name = "Arial"
                 r.font.size = Pt(9.5)
         return c1
@@ -696,7 +699,7 @@ def _render_bab_i_ketentuan_khusus(doc: Document, tender_data: dict):
             cell_k = r_cells[col_i]
             _set_cell_margins(cell_k, top=60, bottom=60, left=80, right=80)
             p = cell_k.paragraphs[0]
-            r = p.add_run(str(item.get(key, "")))
+            r = p.add_run(sanitize_xml_text(str(item.get(key, ""))))
             r.font.name = "Arial"
             r.font.size = Pt(8)
 
@@ -1045,7 +1048,7 @@ def _render_bab_i_ketentuan_khusus(doc: Document, tender_data: dict):
             cell_v = sub_hps.cell(row_idx, col_idx)
             _set_cell_margins(cell_v, top=60, bottom=60, left=80, right=80)
             p = cell_v.paragraphs[0]
-            r = p.add_run(text_v)
+            r = p.add_run(sanitize_xml_text(text_v))
             r.font.name = "Arial"
             r.font.size = Pt(8.5)
 
@@ -1464,7 +1467,7 @@ def _render_lampiran_ikpp(doc: Document, tender_data: dict):
             p = c.paragraphs[0]
             if col_idx in (0, 4):
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            r = p.add_run(val)
+            r = p.add_run(sanitize_xml_text(val))
             r.font.name = "Arial"
             r.font.size = Pt(8.5)
 
@@ -1715,7 +1718,7 @@ def _render_bagian_b_rancangan_kontrak(doc: Document, tender_data: dict):
             p.paragraph_format.left_indent = Cm(0.6)
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(2)
-            r = p.add_run(line)
+            r = p.add_run(sanitize_xml_text(line))
             r.font.name = "Arial"
             r.font.size = Pt(9.5)
 

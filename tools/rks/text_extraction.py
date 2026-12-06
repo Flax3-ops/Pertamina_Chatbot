@@ -13,10 +13,21 @@ import pymupdf
 from .extraction import heading_level
 
 
+_XML_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def sanitize_xml_text(text: str) -> str:
+    """Strip invalid XML control characters while preserving \\t, \\n, and \\r."""
+    if not text:
+        return text
+    return _XML_CONTROL_CHAR_RE.sub("", text)
+
+
 def _clean(text: str) -> tuple[str, bool]:
     damaged = any(c == "\ufffd" or c == "\x00" or 0xE000 <= ord(c) <= 0xF8FF for c in text)
     text = "".join("[simbol tidak terbaca]" if c == "\x00" or c == "\ufffd" or 0xE000 <= ord(c) <= 0xF8FF
                    else c for c in text)
+    text = sanitize_xml_text(text)
     return re.sub(r"[ \t]+", " ", text.replace("\xa0", " ")).strip(), damaged
 
 
@@ -327,7 +338,7 @@ def extract_text_document(source: dict, assets: Path | None = None) -> dict:
     in_appendix = False
     with pymupdf.open(source["path"]) as pdf:
         for number, page in enumerate(pdf, 1):
-            raw = page.get_text()
+            raw = sanitize_xml_text(page.get_text())
             record = {"page": number, "width": page.rect.width, "height": page.rect.height,
                       "source_text": raw, "elements": [], "issues": []}
             if re.search(r"DAFTAR\s+ISI", raw, re.I) and raw.count("...") > 2:

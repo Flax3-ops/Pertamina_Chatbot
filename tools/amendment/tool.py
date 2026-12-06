@@ -93,7 +93,7 @@ class GenerateAmendmentDocumentTool(BaseTool):
             docx_bytes = build_amendment_docx(extracted)
 
             amend_archive = AmendmentArchive()
-            amend_id = amend_archive.save(
+            amend_id, filename = amend_archive.save(
                 project_name=extracted["project_name"],
                 amendment_level=lvl,
                 amendment_docx=docx_bytes,
@@ -101,8 +101,11 @@ class GenerateAmendmentDocumentTool(BaseTool):
                 metadata=extracted,
             )
 
-            filename = f"{lvl.replace(' ', '_')}_{extracted['project_name'][:25].strip().replace(' ', '_')}_{amend_id[:8]}.docx"
+            os.makedirs("output", exist_ok=True)
             out_path = os.path.abspath(os.path.join("output", filename))
+            if not os.path.exists(out_path):
+                with open(out_path, "wb") as f:
+                    f.write(docx_bytes)
 
             return (
                 f"✅ **Dokumen Amandemen Berhasil Disusun Lengkap!**\n\n"
@@ -117,6 +120,7 @@ class GenerateAmendmentDocumentTool(BaseTool):
                 f"  4. **Lampiran G-II**: Dokumen Pengadaan & Berita Acara Klarifikasi / Negosiasi\n"
                 f"  5. **Halaman Pembatas Resmi**: Lembar Divider 'LAMPIRAN AMENDEMEN'\n"
                 f"- **File DOCX Tersimpan**: `{filename}` di folder `./output/`\n"
+                f"- **Tautan Unduhan Resmi**: [📥 Unduh {filename}](/api/amendment/download/{filename})\n"
                 f"- **ID Arsip Database**: `{amend_id[:8]}` (tersedia di menu Gudang Dokumen Amandemen)\n\n"
                 f"Dokumen telah disusun mengikuti format baku Pokok-Pokok Kontrak Amandemen Pertamina Patra Niaga."
             )
