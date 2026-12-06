@@ -151,3 +151,12 @@ Status diperbarui setelah uji production gelombang 3 (siang). Legenda: ✅ seles
 | "Tidak bisa buka Drive kb.pertashop" | Penyebab: folder tidak dibagikan ke siapa pun. Sesuai keputusan Kamu: **siapa saja yang punya link — hanya lihat** (turun ke 4 subfolder dan isinya). Petunjuk di bawah tombol "Buka Drive" (sub agent) |
 | "Pindah tab tidak tersimpan" | Penyebab: state hanya di memori halaman. Sub agent: `useSessionState` (sessionStorage) untuk RKS, Tender, Amandemen; job aktif dicatat dan **dilanjutkan pantau** saat kembali (RKS, Tender); file lampiran perlu dipilih ulang; Amandemen bukan job sehingga hanya hasilnya diselamatkan. "Susun RKS Lain" kini juga mengosongkan form. Build OK, lint tanpa error baru |
 | Rilis | `deploy-azure` berisi petunjuk Drive + penyimpanan state — hanya frontend |
+
+## 12. Penjadwal backend pindah ke Azure Logic Apps (6 Des)
+| Item | Isi |
+|---|---|
+| Temuan | GitHub hanya menjalankan workflow tiap jam ±1x per 6 jam (repo sepi). Jumat 18.17 terlewat, backend baru mati Sabtu 00.05 |
+| Keputusan Kamu | Opsi A (Logic Apps); Sen–Jum **06.50–19.00 WIB**; libur nasional diabaikan; lembur pakai *Run workflow* mode `on`; tanpa notifikasi; GitHub jadi cadangan dengan jam sama |
+| Dikerjakan (sub agent, diperiksa sesi utama) | Provider `Microsoft.Logic` didaftarkan; Logic App `pertamina-backend-nyala` (06.50) dan `pertamina-backend-mati` (19.00) di `indonesiacentral`, zona `SE Asia Standard Time`, managed identity + Contributor hanya untuk `pertamina-backend`; hanya PATCH `properties.template` (secret tidak pernah dikirim). Definisi di `deploy/logicapp/` |
+| Uji (Minggu) | mati → tanpa perubahan; nyala → 0→1; mati → 1→0. Konfigurasi (image, env, 6 nama secret, ingress, scale lain) identik dengan cadangan; Drive tetap terhubung. Akhir: min 0 |
+| Pantau | Run otomatis pertama Senin 7 Des 06.50 dan 19.00 WIB |
