@@ -65,7 +65,7 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    background-color: #f2f5fa;
+    background-color: #eef2f8;
     color: #1e293b;
     transition: background-color 200ms ease, color 200ms ease;
   }
@@ -108,57 +108,61 @@
 @layer components {
   /* Level 1: Sidebar directional elevation */
   .elevation-sidebar {
+    border-right: 1px solid rgba(15, 23, 42, 0.12);
     box-shadow:
-      6px 0 28px -6px rgba(15, 23, 42, 0.08),
-      1px 0 4px rgba(15, 23, 42, 0.04);
+      6px 0 24px -4px rgba(15, 23, 42, 0.14),
+      2px 0 6px -1px rgba(15, 23, 42, 0.06);
   }
 
   .dark .elevation-sidebar {
+    border-right: 1px solid rgba(148, 163, 184, 0.2);
     box-shadow:
-      8px 0 32px -6px rgba(0, 0, 0, 0.55),
-      1px 0 0 rgba(148, 163, 184, 0.1);
+      8px 0 32px -4px rgba(0, 0, 0, 0.65),
+      2px 0 8px rgba(0, 0, 0, 0.35);
   }
 
   /* Level 1b: Mobile top bar elevation */
   .elevation-topbar {
+    border-bottom: 1px solid rgba(15, 23, 42, 0.12);
     box-shadow:
-      0 6px 20px -6px rgba(15, 23, 42, 0.08),
-      0 1px 3px rgba(15, 23, 42, 0.04);
+      0 6px 20px -4px rgba(15, 23, 42, 0.12),
+      0 2px 5px -1px rgba(15, 23, 42, 0.06);
   }
 
   .dark .elevation-topbar {
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
     box-shadow:
-      0 6px 24px -4px rgba(0, 0, 0, 0.5),
-      0 1px 0 rgba(148, 163, 184, 0.1);
+      0 6px 24px -4px rgba(0, 0, 0, 0.6),
+      0 2px 6px rgba(0, 0, 0, 0.35);
   }
 
   /* Level 2: Main elevated cards (diffused multi-layer depth) */
   .surface-card {
     border-radius: 1rem;
-    border: 1px solid rgba(15, 23, 42, 0.065);
+    border: 1px solid rgba(15, 23, 42, 0.12);
     background-color: #ffffff;
     box-shadow:
-      0 10px 28px -6px rgba(15, 23, 42, 0.09),
-      0 3px 8px -2px rgba(15, 23, 42, 0.05);
+      0 10px 28px -4px rgba(15, 23, 42, 0.14),
+      0 4px 10px -2px rgba(15, 23, 42, 0.08);
     transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
   }
 
   .dark .surface-card {
-    border: 1px solid rgba(148, 163, 184, 0.14);
+    border: 1px solid rgba(148, 163, 184, 0.24);
     background-color: #0e1d36;
     box-shadow:
-      0 14px 32px -6px rgba(0, 0, 0, 0.45),
-      0 3px 10px -2px rgba(0, 0, 0, 0.3);
+      0 14px 34px -4px rgba(0, 0, 0, 0.65),
+      0 4px 12px -2px rgba(0, 0, 0, 0.4);
   }
 
   /* Level 3: Interactive cards (prompt cards, clickable items) */
   .surface-card-interactive {
     border-radius: 1rem;
-    border: 1px solid rgba(15, 23, 42, 0.065);
+    border: 1px solid rgba(15, 23, 42, 0.12);
     background-color: #ffffff;
     box-shadow:
-      0 6px 18px -4px rgba(15, 23, 42, 0.08),
-      0 2px 5px -1px rgba(15, 23, 42, 0.045);
+      0 8px 20px -4px rgba(15, 23, 42, 0.13),
+      0 2px 6px -1px rgba(15, 23, 42, 0.07);
     transition:
       transform 180ms ease,
       border-color 180ms ease,
@@ -167,45 +171,45 @@
   }
 
   .surface-card-interactive:hover {
-    border-color: rgba(37, 99, 235, 0.35);
+    border-color: rgba(37, 99, 235, 0.45);
     box-shadow:
-      0 14px 30px -6px rgba(37, 99, 235, 0.16),
-      0 4px 10px -2px rgba(15, 23, 42, 0.06);
+      0 14px 30px -4px rgba(37, 99, 235, 0.22),
+      0 4px 10px -2px rgba(15, 23, 42, 0.09);
   }
 
   .dark .surface-card-interactive {
-    border: 1px solid rgba(148, 163, 184, 0.14);
+    border: 1px solid rgba(148, 163, 184, 0.22);
     background-color: #0e1d36;
     box-shadow:
-      0 10px 24px -6px rgba(0, 0, 0, 0.42),
-      0 2px 6px -1px rgba(0, 0, 0, 0.28);
+      0 10px 26px -4px rgba(0, 0, 0, 0.58),
+      0 3px 8px -1px rgba(0, 0, 0, 0.36);
   }
 
   .dark .surface-card-interactive:hover {
-    border-color: rgba(59, 130, 246, 0.48);
+    border-color: rgba(59, 130, 246, 0.55);
     background-color: #122442;
     box-shadow:
-      0 14px 32px -6px rgba(37, 99, 235, 0.26),
-      0 4px 10px -2px rgba(0, 0, 0, 0.35);
+      0 14px 32px -4px rgba(37, 99, 235, 0.34),
+      0 4px 10px -2px rgba(0, 0, 0, 0.45);
   }
 
   /* Level 3b: Elevated floating chat composer */
   .composer-card {
     border-radius: 1rem;
-    border: 1px solid rgba(15, 23, 42, 0.08);
+    border: 1px solid rgba(15, 23, 42, 0.15);
     background-color: #ffffff;
     box-shadow:
-      0 12px 32px -6px rgba(15, 23, 42, 0.11),
-      0 3px 8px -2px rgba(15, 23, 42, 0.05);
+      0 12px 30px -4px rgba(15, 23, 42, 0.15),
+      0 4px 10px -2px rgba(15, 23, 42, 0.08);
     transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
   }
 
   .dark .composer-card {
-    border: 1px solid rgba(148, 163, 184, 0.18);
+    border: 1px solid rgba(148, 163, 184, 0.26);
     background-color: #0e1d36;
     box-shadow:
-      0 14px 36px -6px rgba(0, 0, 0, 0.55),
-      0 4px 10px -2px rgba(0, 0, 0, 0.35);
+      0 14px 36px -4px rgba(0, 0, 0, 0.68),
+      0 4px 12px -2px rgba(0, 0, 0, 0.45);
   }
 
   /* Royal blue hero gradient with multi-layer depth */
@@ -238,12 +242,12 @@
   .input-field {
     width: 100%;
     border-radius: 0.75rem;
-    border: 1px solid #d8e1ed;
+    border: 1px solid #cbd5e1;
     background-color: #ffffff;
     padding: 0.625rem 0.875rem;
     font-size: 0.875rem;
     color: #0f172a;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.07);
     transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease, color 150ms ease;
   }
 
