@@ -1,7 +1,8 @@
 """Gelombang 3b: penyusunan RKS per bab (B2-B7) dari 3 field wajib + dokumen pendukung opsional.
 
-Alur: validasi form -> klasifikasi jenis pengadaan (B4) -> kumpulkan referensi (dokumen pendukung + KB bila ada)
--> susun 6 bab satu per satu dengan progres (B6) -> DOCX + preview + manifest berisi ``paket`` (B7/B11).
+Alur (kontrak-01 §5.9): validasi form -> ``match_kb`` + sub-jenis + jenis pengadaan -> referensi dua blok
+(dokumen pendukung sebagai fakta, satu contoh KB hanya untuk gaya; tanpa pencarian vektor) -> susun 7 bab dengan
+progres -> penjaga kebocoran -> DOCX + preview + manifest berisi ``paket``, ``kb_match``, ``label_sumber``.
 Setiap bab selalu berisi teks: bila LLM/KB tidak tersedia dipakai isi dasar ``structure.py``.
 """
 from __future__ import annotations
@@ -78,12 +79,6 @@ def read_support(files: list[tuple[str, bytes]]) -> tuple[list[dict], str]:
         info.append({"filename": name, "status": "dibaca", "karakter": len(text),
                      "dipakai": len(take), "alasan": None})
     return info, "\n\n".join(parts)
-
-
-def _kb_search(query: str, top_k: int = 3) -> list[dict]:
-    """Usang: penyusunan tidak lagi memakai pencarian vektor (K5.9). Dipertahankan sebagai no-op
-    hanya agar tes lama yang mem-patch nama ini tetap berjalan."""
-    return []
 
 
 _KUNCI_PENDUKUNG = {

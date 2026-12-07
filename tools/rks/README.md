@@ -8,9 +8,49 @@ Jalankan antarmuka dari root proyek:
 uv run streamlit run streamlit_app.py
 ```
 
-Pilih **Pembuatan RKS dan preview**, tulis pekerjaan, lalu klik **Buat DOCX dan preview**. Halaman ini tetap bisa digunakan ketika chatbot belum memiliki API key. Pada chat, permintaan membuat RKS diarahkan ke tool `create_rks_document`. Sumber dipilih otomatis berdasarkan peringkat; alternatif dan skor pilihan dicatat. `source_id` hanya diperlukan bila pengguna secara eksplisit menentukan sumber. Jika tak ada sumber yang memenuhi ambang, sistem membuat template umum dengan placeholder tanpa fakta proyek atau sitasi palsu.
+Pilih **Pembuatan RKS dan preview**, tulis pekerjaan, lalu klik **Buat DOCX dan preview**. Halaman ini tetap bisa digunakan ketika chatbot belum memiliki API key. Pada chat, permintaan membuat RKS diarahkan ke tool `create_rks_document`. Sumber dipilih otomatis berdasarkan peringkat; alternatif dan skor pilihan dicatat. `source_id` hanya diperlukan bila pengguna secara eksplisit menentukan sumber. Jika tidak ada RKS acuan yang sama persis, tidak ada dokumen yang dibuat: hasilnya berstatus `perlu_konfirmasi` dan penyusunan dilanjutkan dengan AI (lihat **Alur RKS di luar knowledge base** di bawah).
 
-## Pencarian sumber
+## Alur RKS di luar knowledge base
+
+Pemilihan RKS acuan kini deterministik (tanpa LLM dan tanpa PGVector) dan menghasilkan satu dari tiga kelas:
+
+| Kelas | Arti | Tindakan |
+|---|---|---|
+| `cocok_penuh` | Kode aset sama, atau jenis kegiatan dan objek sama | RKS acuan disalin apa adanya (`create_document`); manifest `label_sumber = "Disalin dari: <berkas>"` |
+| `mirip_sebagian` | Hanya sebagian yang sama (jenis, objek, atau kelompok pekerjaan) | Tidak disalin; RKS disusun AI dan RKS KB hanya menjadi **contoh gaya/struktur** |
+| `tidak_ada` | Tidak ada RKS yang relevan | RKS disusun AI tanpa contoh KB; pengguna disarankan mengunggah KAK/TOR |
+
+Modul:
+
+- `taxonomy.py` — satu-satunya daftar kata: jenis kegiatan, objek, sub-jenis, kata umum, pola kode aset, `normalize`, `profile_text`, `sub_jenis_dari_profil`.
+- `kb_metadata.json` — profil tiap berkas KB (jenis, objek, sub-jenis, `teks_tersedia`, `dapat_disalin`, `lokasi`).
+- `kb_match.py` — `match_kb(judul)` (tingkat 0–5, kelas, `sumber`, `kandidat`, `ditolak`, `alasan`), `source_profile`, dan `contoh_refs` (potongan contoh per bab dari satu berkas KB). `catalog.search_sources` sekarang hanya mengembalikan sumber `cocok_penuh`.
+- `classify.py::classify_sub_jenis` dan `usulan.py::usulan_paket` — usulan jenis pengadaan, sub-jenis, kualifikasi CSMS, dan golongan usaha beserta alasannya.
+- `structure.py` — kerangka subbab Lampiran II dan isi bawaan tabel format v2 (personil, milestone, ABL, BoQ, standar) per sub-jenis; entitas/lokasi bawaan berupa placeholder `[Entitas Pemberi Kerja]`/`[Lokasi Pekerjaan]`.
+- `chapters.py` — prompt dua blok: KAK/TOR dan dokumen pendukung sebagai sumber fakta, lalu "CONTOH RKS LAIN" yang hanya acuan gaya.
+- `leakage.py::guard_leakage` — setelah semua bab tersusun, kode aset, kapasitas, nama badan usaha, dan lokasi yang berasal dari contoh KB (dan tidak ada di judul/dokumen pendukung) diganti placeholder; tiap penggantian dicatat di `manifest["issues"]`.
+
+Alur: `create_document` (chat/halaman RKS) memanggil `match_kb`. Selain `cocok_penuh`, hasilnya payload `perlu_konfirmasi` (`kb_match` + `usulan`) tanpa folder/artifact. Di chat, agen menampilkan usulan, meminta konfirmasi, lalu memanggil `prepare_rks_compose_link` yang memberi tautan `/generate-rks?judul=..&csms=..&golongan=..`. Halaman RKS mengisi form dari URL, memanggil `POST /api/rks/match` (debounce) untuk menampilkan status acuan KB, dan menawarkan **Salin RKS acuan** (kelas `cocok_penuh`) atau **Susun RKS**. `compose_rks` memakai `match_kb` untuk memilih contoh, menyusun 7 bab dengan kerangka sub-jenis, menjalankan penjaga kebocoran, lalu menulis `kb_match`, `label_sumber`, `sub_jenis`, dan `paket.sub_jenis` ke manifest. `label_sumber` hanya tampil di manifest dan UI; DOCX tetap bersih.
+
+**Menambah berkas KB baru.** Letakkan berkas di `data/`, lalu tambahkan entri di `kb_metadata.json` dengan kunci nama berkas persis (termasuk spasi):
+
+```json
+"RKS-Nama Berkas Baru.pdf": {
+  "judul": "Judul ringkas pekerjaan sebenarnya",
+  "jenis": ["pembangunan"],
+  "objek": ["tangki"],
+  "sub_jenis": "konstruksi",
+  "teks_tersedia": true,
+  "dapat_disalin": true,
+  "lokasi": ["Nama kota/unit yang khas proyek ini"]
+}
+```
+
+Nilai `jenis`, `objek`, dan `sub_jenis` wajib memakai kunci yang ada di `taxonomy.py` (tambahkan sinonim di sana bila perlu, lalu jalankan `tests/test_rks_kb_golden.py`). Isi `teks_tersedia: false` untuk PDF hasil scan tanpa lapisan teks (tidak pernah dipilih), `dapat_disalin: false` untuk RKS yang terlalu spesifik untuk disalin (paling tinggi dipakai sebagai contoh), dan `lokasi` dengan nama tempat yang harus disaring penjaga kebocoran. Berkas yang belum terdaftar tetap diprofilkan otomatis dari nama berkas lalu isi teksnya, tetapi tanpa `lokasi` sehingga penjaga kebocoran hanya menyaring kode aset, kapasitas, dan nama badan usaha. Pemilihan dapat diperiksa dengan `python scripts/eval_rks_bias.py --mode pilih`.
+
+## Pencarian sumber (bukti per bagian)
+
+Bagian ini menjelaskan pencarian bukti per halaman (`/api/rks/search`, `retrieval.py`) dan jejak audit alur salin; pemilihan RKS acuan sendiri memakai `match_kb` di atas.
 
 Nama PDF dan tiga halaman awal digunakan untuk shortlist kata kunci, kategori pekerjaan, serta kode aset persis. Ketika shortlist kosong, pencarian isi per halaman dapat menemukan dokumen dengan nama yang kurang informatif. Potongan bukti per bagian dicari dengan kata kunci lokal dan pencarian semantik melalui PGVector yang sudah digunakan proyek. Skor gabungan memakai bobot yang dapat dikonfigurasi; hasil disaring dengan ambang dan diurut ulang. Jika PGVector/model lokal tidak tersedia, kata kunci tetap bekerja dan `semantic_status` menyatakan keterbatasan. Setiap bukti menyimpan nama dokumen, halaman bila ada, skor, dan identitas sumber dalam `manifest.json`. Generator RKS saat ini tetap memindahkan isi satu PDF sumber secara setia; bukti per bagian adalah jejak audit, bukan izin untuk menambah fakta dari PDF lain.
 
@@ -61,9 +101,10 @@ Status **lengkap** berarti pemeriksaan otomatis teks dan render lulus, bukan pen
 
 | Endpoint | Kegunaan |
 |---|---|
-| `GET /api/rks/sources?query=...` | Cari sumber dan identitasnya |
+| `GET /api/rks/sources?query=...` | Cari sumber kelas `cocok_penuh` dan identitasnya |
+| `POST /api/rks/match` | `{"judul": "..."}` → `{"kb_match": ..., "usulan": ...}`; status acuan KB dan usulan paket |
 | `POST /api/rks/search` | Cari bukti per halaman; mendukung `query`, `source_id`, `document_type`, `year`, `version`, `section`, `top_k`, dan `score_threshold` |
-| `POST /api/rks/generate` | Buat dokumen dengan `{ "query": "...", "source_id": "..." }`; `source_id` boleh kosong jika satu pilihan jelas |
+| `POST /api/rks/generate` | Salin RKS acuan dengan `{ "query": "...", "source_id": "..." }`; `source_id` boleh kosong. Tanpa `source_id` dan tanpa acuan `cocok_penuh`, hasilnya payload `perlu_konfirmasi` tanpa dokumen |
 | `GET /api/rks/<id>` | Status, sumber, dan catatan hasil |
 | `GET /api/rks/<id>/document.docx` | DOCX final yang sesuai manifest |
 | `GET /api/rks/<id>/preview.pdf` | PDF hasil render dari DOCX tersebut |
