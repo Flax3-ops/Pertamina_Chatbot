@@ -111,6 +111,10 @@ export const rksService = {
   list: () =>
     api.get('/rks/generated').then(r => r.data),
 
+  /** Status acuan KB untuk satu judul: {kb_match, usulan} (kontrak 01 §7). */
+  match: (judul) =>
+    api.post('/rks/match', { judul }).then(r => r.data),
+
   downloadDocxUrl: (artifactId) => apiUrl(`/api/rks/${encodeURIComponent(artifactId)}/document.docx`),
   downloadPdfUrl: (artifactId) => apiUrl(`/api/rks/${encodeURIComponent(artifactId)}/preview.pdf`),
   downloadUrl: (artifactId) => apiUrl(`/api/rks/${encodeURIComponent(artifactId)}/document.docx`),
