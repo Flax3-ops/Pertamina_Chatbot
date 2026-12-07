@@ -10,7 +10,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt, RGBColor
 
-from .structure import normalize_text
+from .structure import ENTITAS_PLACEHOLDER, LOKASI_PLACEHOLDER, UNIT_KERJA_PLACEHOLDER, normalize_text
 
 LAMPIRAN_II_HEADING = "LAMPIRAN II - LINGKUP PEKERJAAN"
 LAMPIRAN_II_TITLE = "LINGKUP PEKERJAAN"
@@ -249,7 +249,7 @@ def _setup_styles(doc: Document) -> None:
     h3.paragraph_format.keep_with_next = True
 
 
-def _setup_page_and_header_footer(doc: Document, judul: str, revisi: str) -> None:
+def _setup_page_and_header_footer(doc: Document, judul: str, revisi: str, entitas: str = "") -> None:
     sec = doc.sections[0]
     sec.page_width, sec.page_height = Cm(21.0), Cm(29.7)
     sec.top_margin, sec.bottom_margin = Cm(2.8), Cm(2.2)
@@ -303,7 +303,7 @@ def _setup_page_and_header_footer(doc: Document, judul: str, revisi: str) -> Non
     p_f.paragraph_format.space_before = Pt(4)
     p_f.paragraph_format.space_after = Pt(0)
     _add_p_border_top(p_f, color=HEX_BORDER, sz="6")
-    _style_run(p_f.add_run("PT Pertamina Patra Niaga — RKS Pengadaan   |   hal. "), size=8.5, color=MUTED)
+    _style_run(p_f.add_run(f"{entitas or ENTITAS_PLACEHOLDER} — RKS Pengadaan   |   hal. "), size=8.5, color=MUTED)
     _add_field(p_f, "PAGE", fallback="1", size=8.5, color=MUTED)
     _style_run(p_f.add_run(" dari "), size=8.5, color=MUTED)
     _add_field(p_f, "NUMPAGES", fallback="1", size=8.5, color=MUTED)
@@ -421,7 +421,7 @@ def _format_rev_rows(riwayat: list[dict] | None, fallback_rev: str, fallback_dat
 
 def _build_cover_page(doc: Document, cover: dict, revisi: str, riwayat: list[dict] | None) -> None:
     judul = str(cover.get("judul") or "[Judul Pengadaan]")
-    unit_kerja = cover.get("unit_kerja") or "REL. & PROJECT DEV.\n[REGIONAL / UNIT OPERASI]\nPT PERTAMINA PATRA NIAGA"
+    unit_kerja = cover.get("unit_kerja") or UNIT_KERJA_PLACEHOLDER
     mata_anggaran = cover.get("mata_anggaran") or "[ABI RKAP / ABO — Tahun Anggaran]"
     tanggal = cover.get("tanggal") or "[Bulan Tahun]"
     nomor_rks = cover.get("nomor_rks") or "[Nomor RKS]"
@@ -429,7 +429,7 @@ def _build_cover_page(doc: Document, cover: dict, revisi: str, riwayat: list[dic
     jenis = cover.get("jenis_pengadaan") or "-"
     csms = cover.get("kualifikasi_csms") or "-"
     golongan = cover.get("golongan_usaha") or "-"
-    lokasi = cover.get("lokasi_ringkas") or "[Lokasi Pekerjaan — Integrated Terminal / Fuel Terminal]"
+    lokasi = cover.get("lokasi_ringkas") or LOKASI_PLACEHOLDER
 
     # Part A: Upper Title & Approval Block (7 rows x 6 cols = 16.0 cm)
     tbl = doc.add_table(rows=7, cols=6)
@@ -724,7 +724,7 @@ def render_rks(content: dict, output: Path, *, versi: int = 1, riwayat: list[dic
     revisi = f"{versi - 1:02d}" if versi > 1 else str(cover.get("revisi") or "00")
     tanggal = str(cover.get("tanggal") or "[Tanggal Terbit]")
 
-    _setup_page_and_header_footer(doc, judul, revisi)
+    _setup_page_and_header_footer(doc, judul, revisi, str(cover.get("entitas") or ""))
     bm = _BookmarkRegistry()
 
     # Halaman 1: Sampul Title Block Berbingkai Penuh
