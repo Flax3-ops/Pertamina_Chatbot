@@ -18,7 +18,7 @@ from . import chapters, llm
 from .compose import OUTPUT_DIR, _now, write_artifact
 from .service import get_document
 from . import archive
-from .structure import LOCKED_LABELS, Ctx, normalize_text
+from .structure import LOCKED_LABELS, Ctx, baseline_lampiran_iii, baseline_tabel_teknis, normalize_text
 
 _STOP = {"dan", "atau", "yang", "di", "ke", "untuk", "pada", "dari", "dalam", "bab", "subbab", "butir", "bagian"}
 _REPLACE = (
@@ -59,14 +59,18 @@ def _tokens(text: str) -> set[str]:
 
 def _units(content: dict) -> list[dict]:
     units = [{"id": f"ketentuan:{r['no']}", "unit": "ketentuan", "no": r["no"], "judul": r["label"]}
-             for r in content["ketentuan"]]
+             for r in content.get("ketentuan", [])]
     units += [{"id": f"subbab:{s['nomor']}", "unit": "subbab", "nomor": s["nomor"], "judul": s["judul"]}
-              for s in content["lampiran_ii"]["subbab"]]
+              for s in content.get("lampiran_ii", {}).get("subbab", [])]
     units += [{"id": f"lampiran_i:{s['nomor']}", "unit": "lampiran_i_bagian", "nomor": s["nomor"], "judul": s["judul"]}
-              for s in content["lampiran_i"]]
+              for s in content.get("lampiran_i", [])]
     units += [{"id": "kualifikasi", "unit": "kualifikasi", "judul": "Persyaratan Kualifikasi Khusus"},
               {"id": "evaluasi", "unit": "evaluasi", "judul": "Persyaratan Evaluasi Teknis"},
-              {"id": "cover", "unit": "cover", "judul": "Cover, KBUP, dan KBLI"}]
+              {"id": "cover", "unit": "cover", "judul": "Cover, KBUP, dan KBLI"},
+              {"id": "tabel_teknis", "unit": "tabel_teknis",
+               "judul": "Tabel Teknis Lampiran II (Personil Inti, Milestone Jadwal, Spesifikasi/ABL, Daftar Gambar)"},
+              {"id": "lampiran_iii", "unit": "lampiran_iii",
+               "judul": "Lampiran III: Struktur Bill of Quantity (BoQ — Tanpa Harga)"}]
     return units
 
 
@@ -98,10 +102,27 @@ def resolve_targets(instruksi: str, content: dict) -> list[dict]:
                 best.append(u)
     if best:
         return best[:1] if all(b["unit"] == "ketentuan" for b in best) else best[:2]
-    chapter_words = (("kualifikasi", "kualifikasi"), ("evaluasi", "evaluasi"), ("bobot", "evaluasi"),
-                     ("kbup", "cover"), ("kbli", "cover"))
+    chapter_words = (
+        ("kualifikasi", "kualifikasi"),
+        ("evaluasi", "evaluasi"),
+        ("bobot", "evaluasi"),
+        ("kbup", "cover"),
+        ("kbli", "cover"),
+        ("boq", "lampiran_iii"),
+        ("bill of quantity", "lampiran_iii"),
+        ("lampiran iii", "lampiran_iii"),
+        ("lampiran 3", "lampiran_iii"),
+        ("personil inti", "tabel_teknis"),
+        ("personel inti", "tabel_teknis"),
+        ("approved brand", "tabel_teknis"),
+        ("abl", "tabel_teknis"),
+        ("milestone", "tabel_teknis"),
+        ("daftar gambar", "tabel_teknis"),
+    )
     for word, uid in chapter_words:
-        if word in low:
+        matched = (re.search(rf"\b{re.escape(word)}(?:nya)?\b", low) is not None
+                   if len(word) <= 3 else word in low)
+        if matched:
             add(uid)
     if found:
         return found
@@ -181,6 +202,23 @@ def _apply(ctx: Ctx, content: dict, target: dict, instruksi: str) -> bool:
             raise ValueError("Layanan AI tidak tersedia untuk merevisi bagian ini; coba lagi.")
         changed = text != normalize_text(part["isi"])
         part["isi"] = text
+        return changed
+    if unit == "tabel_teknis":
+        lampiran_ii = content.setdefault("lampiran_ii", {})
+        current_tt = lampiran_ii.get("tabel_teknis") or baseline_tabel_teknis(ctx)
+        new, source = chapters.gen_tabel_teknis(ctx, instruksi, current_tt)
+        if source != "llm":
+            raise ValueError("Layanan AI tidak tersedia untuk merevisi tabel teknis ini; coba lagi.")
+        changed = new != lampiran_ii.get("tabel_teknis")
+        lampiran_ii["tabel_teknis"] = new
+        return changed
+    if unit == "lampiran_iii":
+        current_l3 = content.get("lampiran_iii") or baseline_lampiran_iii(ctx)
+        new, source = chapters.gen_lampiran_iii(ctx, instruksi, current_l3)
+        if source != "llm":
+            raise ValueError("Layanan AI tidak tersedia untuk merevisi Lampiran III (BoQ) ini; coba lagi.")
+        changed = new != content.get("lampiran_iii")
+        content["lampiran_iii"] = new
         return changed
     generators = {"kualifikasi": chapters.gen_kualifikasi, "evaluasi": chapters.gen_evaluasi, "cover": chapters.gen_cover}
     new, source = generators[unit](ctx, instruksi, content[unit])

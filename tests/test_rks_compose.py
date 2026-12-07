@@ -81,11 +81,17 @@ class ComposeTest(ComposeBase):
         self.assertTrue(all(len(r["isi"].strip()) >= 4 for r in c["ketentuan"]))
         self.assertTrue(all(len(r["persyaratan"]) > 20 and r["dokumen"] for r in c["kualifikasi"]))
         self.assertEqual(100, sum(r["bobot"] for r in c["evaluasi"]))
-        self.assertGreaterEqual(len(c["lampiran_i"]), 4)
+        self.assertGreaterEqual(len(c["lampiran_i"]), 8)
         self.assertTrue(all(len(s["isi"].split()) >= 30 for s in c["lampiran_i"]))
+        self.assertTrue(any(s.get("tabel_standar") for s in c["lampiran_i"]))
         self.assertGreaterEqual(len(c["lampiran_ii"]["subbab"]), 8)
         self.assertTrue(all(len(s["isi"].split()) >= 40 for s in c["lampiran_ii"]["subbab"]))
         self.assertEqual("II.1", c["lampiran_ii"]["subbab"][0]["nomor"])
+        teknis = c["lampiran_ii"].get("tabel_teknis") or {}
+        for key in ("personil_inti", "milestone_jadwal", "spesifikasi_abl", "matriks_csms"):
+            self.assertTrue(len(teknis.get(key, [])) >= 3, key)
+        self.assertTrue(len(c["lampiran_iii"]["items"]) >= 4)
+        self.assertTrue(all(it["material"] == "[Diisi Penawar]" and it["jasa"] == "[Diisi Penawar]" for it in c["lampiran_iii"]["items"]))
         self.assertTrue(c["cover"]["perlu_dicek"])
 
     def test_docx_memuat_semua_bab_bukan_heading_saja(self):
@@ -93,10 +99,51 @@ class ComposeTest(ComposeBase):
         doc = Document(self.out / m["artifact_id"] / "RKS.docx")
         body = "\n".join(p.text for p in doc.paragraphs)
         for heading in ("RENCANA KERJA DAN SYARAT", "PERSYARATAN KUALIFIKASI KHUSUS", "PERSYARATAN EVALUASI TEKNIS",
-                        "LAMPIRAN I - PENJELASAN PROYEK", "LAMPIRAN II - LINGKUP PEKERJAAN"):
+                        "LAMPIRAN I - PENJELASAN PROYEK", "LAMPIRAN II - LINGKUP PEKERJAAN",
+                        "LAMPIRAN III - STRUKTUR BILL OF QUANTITY"):
             self.assertIn(heading, body)
-        self.assertGreaterEqual(len(doc.tables), 5)
-        self.assertGreater(len(body.split()), 800)
+        self.assertIn("REVISION LOG", body)
+        self.assertIn("DAFTAR ISI", body)
+        # Daftar Isi memakai paragraf standar (PAGEREF), bukan tabel kotak
+        instr = " ".join(node.text or "" for node in doc.element.xpath(".//w:instrText"))
+        self.assertIn("PAGEREF", instr)
+        self.assertFalse(any(t.rows[0].cells[0].text.strip() == "Bagian" for t in doc.tables))
+        self.assertGreaterEqual(len(doc.tables), 12)
+        self.assertGreater(len(body.split()), 900)
+
+    def test_boq_guard_dan_render_legacy_kompatibel(self):
+        # LLM yang mencoba mengarang angka Rupiah pada BoQ harus diganti ke [Diisi Penawar]
+        def fake_boq(prompt, **kw):
+            if "Bill of Quantity" in prompt or "BoQ" in prompt:
+                return json.dumps({"items": [
+                    {"no": "I", "uraian": "Persiapan", "volume": "1", "satuan": "Ls", "material": "Rp 500.000.000", "jasa": "Rp 200.000.000"},
+                    {"no": "II", "uraian": "Konstruksi", "volume": "1", "satuan": "Ls", "material": "1000000", "jasa": "2000000"},
+                    {"no": "III", "uraian": "Inspeksi", "volume": "1", "satuan": "Ls", "material": "999", "jasa": "888"},
+                    {"no": "IV", "uraian": "Serah Terima", "volume": "1", "satuan": "Ls", "material": "-", "jasa": "-"},
+                ]})
+            return None
+        with patch.object(llm, "complete", fake_boq):
+            m = self.compose()
+        for row in m["content"]["lampiran_iii"]["items"]:
+            self.assertEqual("[Diisi Penawar]", row["material"])
+            self.assertEqual("[Diisi Penawar]", row["jasa"])
+
+        # Legacy content tanpa tabel_standar, tabel_teknis, dan lampiran_iii tetap dapat dirender aman
+        from tools.rks.render import render_rks
+        legacy_content = {
+            "cover": {"judul": "Paket Lama", "nomor_rks": "[Nomor RKS]",
+                      "kbup": [{"kode": "01", "deskripsi": "Jasa"}], "kbli": [{"kode": "42919", "deskripsi": "Konstruksi"}],
+                      "perlu_dicek": True, "catatan": "Perlu dicek."},
+            "ketentuan": [{"no": 1, "label": "Judul Pengadaan", "isi": "Paket Lama"}],
+            "kualifikasi": [{"no": 1, "kriteria": "K1", "persyaratan": "Syarat memadai.", "dokumen": "Dok"}],
+            "evaluasi": [{"no": 1, "kriteria": "E1", "parameter": "Parameter memadai.", "dokumen": "Dok", "bobot": 100}],
+            "lampiran_i": [{"nomor": "I.1", "judul": "Latar Belakang", "isi": "Penjelasan proyek paket lama yang cukup panjang untuk pengujian."}],
+            "lampiran_ii": {"judul_bagian": "LINGKUP PEKERJAAN",
+                            "subbab": [{"nomor": "II.1", "judul": "Umum", "isi": "Lingkup umum paket lama sesuai standar."}]},
+        }
+        out_legacy = self.out / "legacy_render.docx"
+        render_rks(legacy_content, out_legacy)
+        self.assertEqual("II.1 Umum\nLingkup umum paket lama sesuai standar.", read_lingkup_from_docx(out_legacy))
 
     def test_placeholder_untuk_nilai_tidak_diketahui(self):
         m = self.compose()
@@ -299,7 +346,34 @@ class ReviseTest(ComposeBase):
             self.assertEqual([f"ketentuan:{self.no(m, 'Pengawas Pekerjaan')}"], ids("ganti pengawas pekerjaannya menjadi X"))
             self.assertEqual([f"ketentuan:{self.no(m, 'Jaminan Pelaksanaan')}"], ids("ubah jaminan pelaksanaan menjadi 5 persen"))
             self.assertEqual(["evaluasi"], ids("naikkan bobot personel"))
+            self.assertEqual(["lampiran_iii"], ids("tambahkan item baru di BoQ Lampiran III"))
+            self.assertEqual(["tabel_teknis"], ids("perbarui tabel personil inti"))
             self.assertEqual([], ids("buat lebih bagus"))
+
+    def test_revisi_lampiran_iii_boq_dan_guard_harga(self):
+        old = self.compose()
+
+        def fake_boq_rev(prompt, **kw):
+            if "Instruksi revisi pengguna" in prompt:
+                return json.dumps({"targets": ["lampiran_iii"]})
+            if "BoQ" in prompt or "Bill of Quantity" in prompt:
+                return json.dumps({"items": [
+                    {"no": "I", "uraian": "Persiapan & SIKA Revisi", "volume": "1", "satuan": "Ls", "material": "Rp 999", "jasa": "Rp 888"},
+                    {"no": "II", "uraian": "Perbaikan Tangki Utama", "volume": "[Vol]", "satuan": "Ls", "material": "-", "jasa": "-"},
+                    {"no": "III", "uraian": "NDT & Hydrotest Tambahan", "volume": "1", "satuan": "Ls", "material": "-", "jasa": "-"},
+                    {"no": "IV", "uraian": "Demobilisasi", "volume": "1", "satuan": "Ls", "material": "-", "jasa": "-"},
+                ]})
+            return None
+
+        with patch.object(llm, "complete", fake_boq_rev):
+            new = revise.revise_rks(old["artifact_id"], "tambahkan item NDT & Hydrotest Tambahan di BoQ Lampiran III",
+                                    output_dir=self.out, render_preview=False)
+        self.assertEqual(["lampiran_iii"], new["bagian_diubah"])
+        self.assertEqual(old["content"]["cover"], new["content"]["cover"])
+        self.assertEqual(old["paket"]["ruang_lingkup"], new["paket"]["ruang_lingkup"])
+        self.assertIn("NDT & Hydrotest Tambahan", new["content"]["lampiran_iii"]["items"][2]["uraian"])
+        self.assertTrue(all(it["material"] == "[Diisi Penawar]" and it["jasa"] == "[Diisi Penawar]"
+                            for it in new["content"]["lampiran_iii"]["items"]))
 
 
 class EndpointTest(ComposeBase):
@@ -356,8 +430,10 @@ class EndpointTest(ComposeBase):
         with patch("tools.rks.compose.jobs.report_progress", lambda text=None, pct=None: (seen.append(text), real(text, pct))):
             self.compose_direct()
         bab = [t for t in seen if t and t.startswith("Menyusun bab")]
-        self.assertTrue(any("bab 1/6" in t for t in bab))
-        self.assertTrue(any("bab 6/6" in t and "subbab" in t for t in bab))
+        total_bab = len(CHAPTERS)
+        self.assertTrue(any(f"bab 1/{total_bab}" in t for t in bab), bab)
+        self.assertTrue(any(f"bab 6/{total_bab}" in t and "subbab" in t for t in bab), bab)
+        self.assertTrue(any(f"bab {total_bab}/{total_bab}" in t for t in bab), bab)
 
     def compose_direct(self):
         return compose.compose_rks("Pengadaan Jasa Perbaikan Tangki", "Rendah", "Kecil", output_dir=self.out,

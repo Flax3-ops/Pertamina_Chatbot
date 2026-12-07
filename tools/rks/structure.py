@@ -23,6 +23,7 @@ CHAPTERS = (
     ("evaluasi", "Persyaratan Evaluasi Teknis"),
     ("lampiran_i", "Lampiran I: Penjelasan Proyek"),
     ("lampiran_ii", "Lampiran II: Lingkup Pekerjaan"),
+    ("lampiran_iii", "Lampiran III: Struktur BoQ (Tanpa Harga)"),
 )
 
 
@@ -134,6 +135,15 @@ def baseline_cover(ctx: Ctx) -> dict:
     return {
         "judul": ctx.judul,
         "nomor_rks": "[Nomor RKS]",
+        "unit_kerja": "REL. & PROJECT DEV.\n[REGIONAL / UNIT OPERASI]\nPT PERTAMINA PATRA NIAGA",
+        "mata_anggaran": "[ABI RKAP / ABO — Tahun Anggaran]",
+        "revisi": "00",
+        "tanggal": "[Bulan Tahun]",
+        "ppc_pr_no": "[No. PPC / PR]",
+        "lokasi_ringkas": "[Lokasi Pekerjaan — Integrated Terminal / Fuel Terminal]",
+        "jenis_pengadaan": ctx.jenis,
+        "kualifikasi_csms": ctx.csms,
+        "golongan_usaha": ctx.golongan,
         "kbup": [{"kode": "[Kode KBUP]", "deskripsi": f"[Sub bidang usaha Pertamina yang sesuai dengan: {ctx.judul}]"}],
         "kbli": [{"kode": "[Kode KBLI]", "deskripsi": f"[Klasifikasi baku lapangan usaha yang sesuai dengan: {ctx.judul}]"}],
         "perlu_dicek": True,
@@ -226,31 +236,260 @@ def baseline_evaluasi(ctx: Ctx) -> list[dict]:
             for i, (k, p, d, w) in enumerate(chosen, 1)]
 
 
+def _standar_teknis_rows(ctx: Ctx) -> list[dict]:
+    if ctx.jenis == "Barang":
+        rows = [
+            ("UU No. 1 Tahun 1970 & Regulasi TKDN", "Keselamatan Kerja serta Ketentuan Tingkat Komponen Dalam Negeri (TKDN) Nasional"),
+            ("ISO 9001:2015", "Quality Management Systems — Persyaratan Sistem Manajemen Mutu Pabrikan/Pemasok"),
+            ("ISO 45001:2018", "Occupational Health and Safety Management Systems dalam Pengiriman dan Handling Barang"),
+            ("SNI Terkait", "Standar Nasional Indonesia untuk Mutu Material, Peralatan, dan Pengujian Kesesuaian"),
+            ("API / ASME / ANSI / IEC", "Standar Internasional Desain, Manufaktur, dan Factory Acceptance Test (FAT) sesuai Jenis Barang"),
+            ("Pedoman Pengadaan & CSMS Pertamina", "Ketentuan Tata Kerja Pengadaan Barang/Jasa dan CSMS PT Pertamina Patra Niaga"),
+        ]
+    elif ctx.jenis == "Barang & Jasa":
+        rows = [
+            ("UU No. 1 Tahun 1970", "Keselamatan Kerja dan Peraturan Pelaksanaan K3 Nasional"),
+            ("ISO 9001:2015", "Quality Management Systems untuk Pengadaan Barang dan Jasa Pelaksanaan"),
+            ("ISO 45001:2018", "Occupational Health and Safety Management Systems"),
+            ("SNI & Ketentuan TKDN", "Standar Nasional Indonesia serta Ketentuan Tingkat Komponen Dalam Negeri yang Berlaku"),
+            ("API / ASME / ANSI / IEC", "Standar Internasional Desain, Manufaktur, Instalasi, serta Pengujian FAT dan SAT"),
+            ("Pedoman Pengadaan & CSMS Pertamina", "Tata Kerja Pengadaan Barang/Jasa dan Contractor Safety Management System PT Pertamina Patra Niaga"),
+        ]
+    else:
+        rows = [
+            ("UU No. 1 Tahun 1970", "Keselamatan Kerja dan Peraturan Pelaksanaan K3 Nasional"),
+            ("ISO 45001:2018", "Occupational Health and Safety Management Systems"),
+            ("ISO 9001:2015", "Quality Management Systems — Persyaratan Sistem Manajemen Mutu Pekerjaan"),
+            ("SNI Terkait", "Standar Nasional Indonesia yang Relevan dengan Disiplin Pekerjaan pada Lingkup Kerja"),
+            ("API / ASME / ANSI / IEC", "Standar Internasional Konstruksi, Inspeksi, dan Pengujian sesuai Karakteristik Pekerjaan"),
+            ("Pedoman TKO/TKI & CSMS Pertamina", "Tata Kerja Organisasi HSSE dan Contractor Safety Management System PT Pertamina Patra Niaga"),
+        ]
+    return [{"no": i, "kode": kode, "judul": judul} for i, (kode, judul) in enumerate(rows, 1)]
+
+
 def baseline_lampiran_i(ctx: Ctx) -> list[dict]:
     o = ctx.objek
     parts = [
-        ("Latar Belakang",
-         f"Pertamina membutuhkan pelaksanaan pengadaan \"{o}\" untuk menjaga keandalan, keselamatan, dan kontinuitas operasi fasilitas terkait.\n"
-         "Pengadaan ini dilaksanakan melalui penyedia yang memenuhi persyaratan kualifikasi dan evaluasi teknis pada dokumen ini.\n"
-         "Rincian kondisi eksisting dan data teknis fasilitas: [data kondisi eksisting dan referensi dokumen teknis]."),
+        ("Penjelasan Umum",
+         f"Pertamina Patra Niaga membutuhkan pelaksanaan pengadaan \"{o}\" guna menjaga keandalan operasional, "
+         "keselamatan fasilitas, kepatuhan regulasi, dan kesinambungan layanan distribusi energi.\n"
+         "Parameter umum paket pengadaan ini dirangkum sebagai berikut:\n"
+         f"a. Nama Paket Pekerjaan: {o}\n"
+         f"b. Jenis Pengadaan: {ctx.jenis}\n"
+         f"c. Golongan Usaha Penyedia: Usaha {ctx.golongan}\n"
+         f"d. Kualifikasi Risiko / CSMS: {ctx.csms_text}\n"
+         "e. Lokasi Pekerjaan: [Lokasi Pekerjaan — Integrated Terminal / Fuel Terminal]\n"
+         f"f. Jangka Waktu Pelaksanaan: {_jangka(ctx)}\n"
+         "g. Sumber Anggaran / Mata Anggaran: [ABI RKAP / ABO — Tahun Anggaran]\n"
+         "h. Nomor Referensi PPC / PR: [No. PPC / PR]\n"
+         "Rincian kondisi eksisting serta data teknis pendukung mengacu pada dokumen referensi pengadaan: "
+         "[data kondisi eksisting dan referensi dokumen teknis]."),
         ("Maksud dan Tujuan",
-         f"Maksud: memperoleh penyedia yang mampu melaksanakan \"{o}\" sesuai spesifikasi, jadwal, dan standar HSSE.\n"
-         "Tujuan:\n- Terpenuhinya seluruh lingkup pekerjaan sesuai Lampiran II.\n"
-         "- Terjaminnya mutu hasil pekerjaan melalui pengujian dan pemeriksaan yang terdokumentasi.\n"
-         "- Terlaksananya pekerjaan tanpa insiden keselamatan dan tanpa dampak lingkungan yang tidak terkendali."),
-        ("Lokasi dan Kondisi Lapangan",
-         "Lokasi pekerjaan: [lokasi pekerjaan].\n"
-         "Penyedia wajib meninjau lokasi sebelum menyampaikan penawaran dan dianggap telah memahami kondisi lapangan, akses, utilitas, serta batasan operasional yang ada.\n"
-         "Informasi akses dan izin masuk lokasi disampaikan pada saat penjelasan pekerjaan."),
-        ("Dasar Acuan dan Standar",
-         "Pelaksanaan pekerjaan mengacu pada peraturan perundang-undangan yang berlaku, standar nasional dan internasional yang relevan dengan jenis pekerjaan, "
-         "serta pedoman HSSE dan tata kerja Pertamina.\nDaftar standar yang berlaku: [daftar standar dan pedoman yang dirujuk]."),
+         f"Maksud pengadaan ini adalah memperoleh Penyedia barang/jasa yang berpengalaman, berkompeten, dan memenuhi "
+         f"persyaratan kualifikasi maupun teknis untuk melaksanakan \"{o}\" secara tepat mutu, tepat waktu, dan patuh HSSE.\n"
+         "Tujuan utama pelaksanaan pekerjaan meliputi:\n"
+         "- Terpenuhinya seluruh cakupan pekerjaan dan spesifikasi teknis sebagaimana ditetapkan dalam Lampiran II.\n"
+         "- Terjaminnya mutu hasil pekerjaan atau barang melalui inspeksi, pengujian, dan serah terima yang terdokumentasi.\n"
+         "- Terlaksananya kegiatan tanpa insiden kecelakaan kerja, tanpa kerusakan aset, dan tanpa pencemaran lingkungan."),
+        ("Judul Pekerjaan",
+         f"Paket pengadaan ini secara resmi berjudul \"{o}\" dengan klasifikasi jenis pengadaan {ctx.jenis}, "
+         f"kualifikasi golongan usaha penyedia Usaha {ctx.golongan}, serta persyaratan tingkat risiko keselamatan "
+         f"CSMS kategori {ctx.csms_text}.\n"
+         "Seluruh dokumen penawaran, korespondensi administrasi, pelaporan kemajuan, dan Berita Acara Serah Terima "
+         "wajib merujuk secara konsisten pada judul pekerjaan ini beserta nomor kontrak yang ditetapkan kemudian."),
+        ("Lokasi Pekerjaan",
+         "Lokasi pelaksanaan atau penyerahan hasil pekerjaan berada di: [Lokasi Pekerjaan — Integrated Terminal / Fuel Terminal].\n"
+         "Penyedia wajib melakukan peninjauan lapangan (site visit) apabila dijadwalkan pada masa penjelasan pekerjaan "
+         "serta dianggap telah memahami kondisi geografis, akses masuk kendaraan/peralatan, ketersediaan utilitas, area "
+         "kerja terbatas, dan seluruh batasan operasional fasilitas Pertamina yang sedang beroperasi aktif."),
+        ("Filosofi Operasi",
+         f"Pelaksanaan \"{o}\" harus selaras dengan filosofi operasi fasilitas Pertamina yang mengutamakan aspek "
+         "keselamatan proses, keandalan sistem berkelanjutan, efisiensi operasional, serta kepatuhan terhadap standar "
+         "HSSE dan tata kelola perusahaan.\n"
+         "Selama pekerjaan berlangsung, Penyedia wajib memastikan kegiatan operasional terminal atau fasilitas sekitar "
+         "tetap berjalan aman tanpa gangguan tak terencana melalui penerapan prosedur isolasi energi, izin kerja selamat, "
+         "dan koordinasi harian bersama Pengawas Pekerjaan."),
+        ("Referensi dan Standar Teknis",
+         f"Seluruh tahapan pelaksanaan \"{o}\" wajib mengacu pada peraturan perundang-undangan Republik Indonesia yang "
+         "berlaku, standar nasional (SNI), standar internasional yang relevan, serta pedoman teknis dan Tata Kerja "
+         "Organisasi/Individu (TKO/TKI) HSSE PT Pertamina Patra Niaga.\n"
+         "Apabila terdapat perbedaan ketentuan antar standar, standar dengan persyaratan keselamatan dan mutu yang lebih "
+         "ketat berlaku setelah mendapat persetujuan tertulis dari Direksi Pekerjaan."),
         ("Definisi dan Singkatan",
-         "Pemberi Kerja: Pertamina sebagai pemilik pekerjaan.\nPenyedia: badan usaha yang ditetapkan sebagai pelaksana pekerjaan.\n"
-         "Direksi Pekerjaan: pejabat yang ditunjuk Pemberi Kerja untuk mengelola pelaksanaan kontrak.\n"
-         "HSSE: Health, Safety, Security, and Environment.\nCSMS: Contractor Safety Management System."),
+         "Untuk keseragaman penafsiran dalam RKS ini ditetapkan definisi dan singkatan sebagai berikut:\n"
+         "- Pemberi Kerja: PT Pertamina Patra Niaga sebagai pemilik dan pengguna hasil pekerjaan.\n"
+         "- Penyedia: Badan usaha pemenang pengadaan yang terikat kontrak melaksanakan pekerjaan.\n"
+         "- Direksi Pekerjaan: Pejabat yang ditunjuk Pemberi Kerja untuk memimpin dan mengendalikan pelaksanaan kontrak.\n"
+         "- Pengawas Pekerjaan: Personel yang ditunjuk untuk mengawasi pelaksanaan teknis dan HSSE di lapangan.\n"
+         "- HSSE: Health, Safety, Security, and Environment.\n"
+         "- CSMS: Contractor Safety Management System.\n"
+         "- RKS: Rencana Kerja dan Syarat-syarat beserta seluruh lampiran dan adendumnya."),
+        ("Ringkasan Ruang Lingkup Pekerjaan",
+         f"Secara garis besar, ruang lingkup pekerjaan \"{o}\" mencakup tahap persiapan dan pemenuhan izin kerja, "
+         "mobilisasi sumber daya atau pengadaan material/peralatan sesuai spesifikasi teknis yang disetujui, pelaksanaan "
+         "pekerjaan utama atau pengiriman dan instalasi di lokasi, pelaksanaan inspeksi dan pengujian penerimaan (FAT/SAT "
+         "atau uji mutu), penerapan pengendalian risiko HSSE secara penuh, hingga pembersihan lokasi, penyusunan "
+         "dokumen akhir, dan serah terima pekerjaan sebagaimana dirinci pada Lampiran II serta struktur BoQ pada Lampiran III."),
     ]
-    return [{"nomor": f"I.{i}", "judul": t, "isi": x} for i, (t, x) in enumerate(parts, 1)]
+    out = [{"nomor": f"I.{i}", "judul": t, "isi": x} for i, (t, x) in enumerate(parts, 1)]
+    out[5]["tabel_standar"] = _standar_teknis_rows(ctx)
+    return out
+
+
+def baseline_tabel_teknis(ctx: Ctx) -> dict:
+    if ctx.jenis == "Barang":
+        personil = [
+            {"no": 1, "jabatan": "Penanggung Jawab Supply / Account Coordinator",
+             "pengalaman": "[Minimal pengalaman pengadaan barang industri/migas sejenis]",
+             "pendidikan": "[S1 Teknik / Manajemen]",
+             "sertifikasi": "Surat Penunjukan Resmi Perusahaan"},
+            {"no": 2, "jabatan": "QA/QC Specialist",
+             "pengalaman": "[Minimal pengalaman inspeksi mutu dan pengujian barang (FAT/SAT)]",
+             "pendidikan": "[D3 / S1 Teknik terkait]",
+             "sertifikasi": "[Sertifikat Inspeksi Mutu / Kalibrasi terkait]"},
+            {"no": 3, "jabatan": "Logistics & HSE Coordinator",
+             "pengalaman": "[Minimal pengalaman koordinasi pengiriman, handling, dan K3 logistik]",
+             "pendidikan": "[D3 / S1 terkait]",
+             "sertifikasi": "[Sertifikat K3 / Keselamatan Transportasi & Handling]"},
+        ]
+        milestone = [
+            {"no": 1, "tahapan": "Persiapan, Submittal Datasheet & Persetujuan Teknis",
+             "durasi": "[Durasi Tahap 1]",
+             "output": "Datasheet teknis, jadwal pengiriman, dan persetujuan Direksi Pekerjaan"},
+            {"no": 2, "tahapan": "Pengadaan / Pabrikasi & Factory Acceptance Test (FAT)",
+             "durasi": "[Durasi Tahap 2]",
+             "output": "Barang siap kirim, sertifikat mutu pabrikan, dan laporan FAT"},
+            {"no": 3, "tahapan": "Pengiriman, Inspeksi Kedatangan & Serah Terima di Lokasi",
+             "durasi": "[Durasi Tahap 3]",
+             "output": "Surat jalan, hasil pemeriksaan fisik/jumlah, dan Berita Acara Penerimaan"},
+            {"no": 4, "tahapan": "Dokumentasi Akhir, Garansi & Penyelesaian Administrasi",
+             "durasi": (f"Total {ctx.jangka_waktu_hari} hari kalender" if ctx.jangka_waktu_hari
+                        else "[Total Jangka Waktu Pelaksanaan]"),
+             "output": "Manual O&M, sertifikat garansi resmi, dan Berita Acara Serah Terima"},
+        ]
+        abl = [
+            {"no": 1, "material": "[Unit Utama Barang / Peralatan]",
+             "spesifikasi": "[Sesuai datasheet teknis, kapasitas, dan kondisi operasi pada Lampiran II]",
+             "approved_brand": "[Sesuai Approved Brand List (ABL) / Pabrikan Resmi yang Disetujui]"},
+            {"no": 2, "material": "[Komponen Pelengkap & Aksesori Pemasangan]",
+             "spesifikasi": "[Baru, kompatibel penuh dengan unit utama, bersertifikat uji pabrikan]",
+             "approved_brand": "[OEM atau Pabrikan Setara dengan Dukungan Resmi]"},
+            {"no": 3, "material": "[Suku Cadang Awal (Spare Parts) & Consumables]",
+             "spesifikasi": "[Sesuai rekomendasi pabrikan untuk masa operasi awal dan garansi]",
+             "approved_brand": "[Original Equipment Manufacturer (OEM)]"},
+        ]
+    else:
+        personil = [
+            {"no": 1, "jabatan": "Project Manager / Penanggung Jawab Pekerjaan",
+             "pengalaman": "[Minimal pengalaman memimpin pekerjaan sejenis]",
+             "pendidikan": "[S1 Teknik terkait / sederajat]",
+             "sertifikasi": "[Sertifikat Manajemen Proyek / SKA terkait]"},
+            {"no": 2, "jabatan": "Site Engineer / QA-QC Engineer",
+             "pengalaman": "[Minimal pengalaman pengendalian teknis, mutu, dan inspeksi lapangan]",
+             "pendidikan": "[S1 Teknik terkait]",
+             "sertifikasi": "[Sertifikat QA/QC / Keahlian Teknis Relevan]"},
+            {"no": 3, "jabatan": "HSE Officer / Pengawas K3",
+             "pengalaman": "[Minimal pengalaman pengawasan K3L di lingkungan migas/industri]",
+             "pendidikan": "[D3 / S1 K3 atau Teknik]",
+             "sertifikasi": "[Ahli K3 Umum Kemnaker / Sertifikat K3 Migas yang berlaku]"},
+            {"no": 4, "jabatan": "Tenaga Teknis / Pelaksana Lapangan",
+             "pengalaman": "[Minimal pengalaman teknis pelaksanaan pekerjaan sejenis]",
+             "pendidikan": "[SMK / D3 Teknik terkait]",
+             "sertifikasi": "[Sertifikat Kompetensi Teknis / Keterampilan Sesuai Bidang]"},
+        ]
+        milestone = [
+            {"no": 1, "tahapan": "Persiapan, Perizinan Kerja (PTW) & Mobilisasi",
+             "durasi": "[Durasi Tahap 1]",
+             "output": "Rencana HSSE, metode kerja, JSA, serta kesiapan personel dan peralatan"},
+            {"no": 2, "tahapan": "Pelaksanaan Pekerjaan Utama / Pengadaan & Instalasi",
+             "durasi": "[Durasi Tahap 2]",
+             "output": "Kemajuan fisik sesuai spesifikasi teknis serta laporan harian dan mingguan"},
+            {"no": 3, "tahapan": "Pengujian, Inspeksi Akhir & Penyelesaian Punchlist",
+             "durasi": "[Durasi Tahap 3]",
+             "output": "Laporan hasil uji/inspeksi, verifikasi mutu, dan penutupan punchlist"},
+            {"no": 4, "tahapan": "Demobilisasi, As-Built Drawing & Serah Terima Pertama (BAST I)",
+             "durasi": (f"Total {ctx.jangka_waktu_hari} hari kalender" if ctx.jangka_waktu_hari
+                        else "[Total Jangka Waktu Pelaksanaan]"),
+             "output": "Area kerja bersih, dokumen akhir/as-built, dan BAST I"},
+        ]
+        abl = [
+            {"no": 1, "material": "[Material / Komponen Utama Pekerjaan]",
+             "spesifikasi": "[Sesuai spesifikasi teknis dan standar acuan pada Lampiran I & II]",
+             "approved_brand": "[Sesuai Approved Brand List (ABL) Pertamina / Setara yang Disetujui]"},
+            {"no": 2, "material": "[Material Pendukung & Consumable Teknis]",
+             "spesifikasi": "[Baru, bersertifikat mutu pabrikan (mill/material certificate)]",
+             "approved_brand": "[Pabrikan Bereputasi / Sesuai Persetujuan Direksi Pekerjaan]"},
+            {"no": 3, "material": "[Peralatan Kerja & Alat Ukur Terkalibrasi]",
+             "spesifikasi": "[Laik operasi dengan sertifikat kalibrasi/inspeksi yang masih berlaku]",
+             "approved_brand": "[Sesuai Standar Keselamatan & Regulasi yang Berlaku]"},
+        ]
+
+    matriks_csms = [
+        {
+            "kualifikasi": "Kualifikasi Tinggi (High)",
+            "low": "Boleh Mengikuti",
+            "medium": "Boleh Mengikuti",
+            "high": "Boleh Mengikuti [Wajib untuk Proyek Ini]" if ctx.csms == "Tinggi" else "Boleh Mengikuti",
+        },
+        {
+            "kualifikasi": "Kualifikasi Sedang (Medium)",
+            "low": "Boleh Mengikuti",
+            "medium": "Boleh Mengikuti [Wajib untuk Proyek Ini]" if ctx.csms == "Sedang" else "Boleh Mengikuti",
+            "high": "Tidak Boleh Mengikuti",
+        },
+        {
+            "kualifikasi": "Kualifikasi Rendah (Low)",
+            "low": "Boleh Mengikuti [Wajib untuk Proyek Ini]" if ctx.csms == "Rendah" else "Boleh Mengikuti",
+            "medium": "Tidak Boleh Mengikuti",
+            "high": "Tidak Boleh Mengikuti",
+        },
+    ]
+    return {
+        "personil_inti": personil,
+        "milestone_jadwal": milestone,
+        "spesifikasi_abl": abl,
+        "matriks_csms": matriks_csms,
+        "daftar_gambar": "[Diisi daftar gambar acuan / datasheet teknis proyek — terlampir terpisah.]",
+    }
+
+
+def baseline_lampiran_iii(ctx: Ctx) -> dict:
+    o = ctx.objek
+    if ctx.jenis == "Barang":
+        rows = [
+            ("I", f"Pengadaan Unit Utama Barang: {o}", "[Vol]", "[Unit]"),
+            ("II", "Komponen Pelengkap, Aksesori, dan Suku Cadang Pendukung", "[Vol]", "[Set]"),
+            ("III", "Pengujian Pabrik (FAT) dan Sertifikasi Mutu Pabrikan", "1", "Ls"),
+            ("IV", "Pengemasan, Asuransi Pengangkutan, dan Pengiriman ke Lokasi Tujuan", "1", "Ls"),
+            ("V", "Dokumentasi Teknis, Manual O&M, dan Garansi Purna Jual", "1", "Ls"),
+        ]
+    elif ctx.jenis == "Barang & Jasa":
+        rows = [
+            ("I", "Persiapan, Mobilisasi, Perizinan Kerja, dan Penerapan HSSE", "1", "Ls"),
+            ("II", f"Pengadaan Barang / Material Utama: {o}", "[Vol]", "[Unit/Set]"),
+            ("III", "Pengiriman, Handling, dan Asuransi Pengangkutan ke Lokasi", "1", "Ls"),
+            ("IV", "Pekerjaan Pemasangan, Instalasi, dan Integrasi di Lokasi", "[Vol]", "[Sat]"),
+            ("V", "Pengujian (FAT/SAT), Commissioning, dan Uji Terima", "1", "Ls"),
+            ("VI", "Demobilisasi, Pelatihan, Dokumentasi Akhir, dan Garansi", "1", "Ls"),
+        ]
+    else:
+        rows = [
+            ("I", "Persiapan, Mobilisasi, Pengurusan Izin Kerja, dan Fasilitas Sementara", "1", "Ls"),
+            ("II", "Penerapan Sistem Manajemen HSSE, APD, dan Pengawasan Keselamatan", "1", "Ls"),
+            ("III", f"Pelaksanaan Pekerjaan Utama: {o}", "[Vol]", "[Sat]"),
+            ("IV", "Pekerjaan Pendukung, Pengujian, dan Inspeksi Pengendalian Mutu", "[Vol]", "[Sat]"),
+            ("V", "Pembersihan Lokasi, Demobilisasi, dan Penyusunan Dokumen Akhir (As-Built/Laporan)", "1", "Ls"),
+        ]
+    return {
+        "judul_bagian": "STRUKTUR BILL OF QUANTITY (BoQ — TANPA HARGA)",
+        "catatan": ("Struktur rincian item pekerjaan (Unpriced BoQ) sebagai acuan penyusunan penawaran harga penyedia. "
+                    "Kolom harga dikosongkan pada dokumen RKS."),
+        "items": [
+            {"no": no, "uraian": uraian, "volume": vol, "satuan": sat,
+             "material": "[Diisi Penawar]", "jasa": "[Diisi Penawar]"}
+            for no, uraian, vol, sat in rows
+        ],
+    }
 
 
 # ---- Lampiran II: katalog subbab ------------------------------------------------------------------

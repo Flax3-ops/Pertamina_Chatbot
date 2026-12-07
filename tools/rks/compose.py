@@ -7,6 +7,7 @@ Setiap bab selalu berisi teks: bila LLM/KB tidak tersedia dipakai isi dasar ``st
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 import re
@@ -131,7 +132,12 @@ def write_artifact(content: dict, meta: dict, folder: Path, artifact_id: str, *,
                    extra: dict | None = None) -> dict:
     """Tulis DOCX, preview, dan manifest (termasuk ``paket``) ke ``folder``."""
     docx = folder / "RKS.docx"
-    render_rks(content, docx)
+    extra_data = extra or {}
+    params = inspect.signature(render_rks).parameters
+    if "versi" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        render_rks(content, docx, versi=int(extra_data.get("versi", 1)), riwayat=extra_data.get("riwayat"))
+    else:
+        render_rks(content, docx)
     preview = (finalize_and_preview(docx, 0) if render_preview
                else {"available": False, "message": "Preview belum dirender."})
     issues = [{"page": None, "message": "Nilai dalam kurung siku ([...]) belum diketahui dan wajib dilengkapi sebelum dokumen dipakai."},
@@ -146,12 +152,13 @@ def write_artifact(content: dict, meta: dict, folder: Path, artifact_id: str, *,
         "docx_sha256": hashlib.sha256(docx.read_bytes()).hexdigest(),
         "docx_url": f"/api/rks/{artifact_id}/document.docx",
         "preview_url": f"/api/rks/{artifact_id}/preview.pdf" if preview.get("available") else None,
-        "boq_status": "belum tersedia", "boq_note": "BoQ belum tersedia; isi pada tahap tender.",
+        "boq_status": "struktur tersedia (tanpa harga)",
+        "boq_note": "Struktur Unpriced BoQ tersedia pada Lampiran III; harga satuan diisi pada tahap penawaran/tender.",
         "message": "Draf RKS tersusun per bab. Periksa nilai dalam kurung siku dan usulan KBUP/KBLI.",
         "compose": {k: meta.get(k) for k in ("judul", "kualifikasi_csms", "golongan_usaha", "jenis_pengadaan",
                                               "jenis_metode", "jangka_waktu_hari", "pendukung", "use_kb")},
         "content": content, "paket": build_paket(content, meta),
-        **(extra or {}),
+        **extra_data,
     }
     if preview.get("available"):
         manifest["pdf_sha256"] = hashlib.sha256(docx.with_suffix(".pdf").read_bytes()).hexdigest()
@@ -200,16 +207,19 @@ def compose_rks(judul: str, kualifikasi_csms: str, golongan_usaha: str,
 
         results = []
         with ThreadPoolExecutor(max_workers=4) as pool:
+            tt_future = pool.submit(chapters.gen_tabel_teknis, ctx)
             futures = [pool.submit(one, item) for item in plan]
             for fut in futures:
                 results.append(fut.result())
                 done[0] += 1
-                jobs.report_progress(f"Menyusun bab {n}/{n}: Lampiran II ({done[0]}/{len(plan)} subbab)",
-                                     10 + (n - 1) * 80 / n + 80 / n * done[0] / len(plan))
-        source = "llm" if any(r["sumber"] == "llm" for r in results) else "baseline"
-        return {"judul_bagian": "LINGKUP PEKERJAAN", "subbab": results}, source
+                jobs.report_progress(f"Menyusun bab 6/{n}: Lampiran II ({done[0]}/{len(plan)} subbab)",
+                                     10 + (6 - 1) * 80 / n + 80 / n * done[0] / len(plan))
+            tabel_teknis, tt_source = tt_future.result()
+        source = "llm" if (any(r["sumber"] == "llm" for r in results) or tt_source == "llm") else "baseline"
+        return {"judul_bagian": "LINGKUP PEKERJAAN", "subbab": results, "tabel_teknis": tabel_teknis}, source
 
-    step(n, "lampiran_ii", titles["lampiran_ii"], lampiran_ii)
+    step(6, "lampiran_ii", titles["lampiran_ii"], lampiran_ii)
+    step(7, "lampiran_iii", titles["lampiran_iii"], lambda: chapters.gen_lampiran_iii(ctx))
 
     jobs.report_progress("Membuat DOCX dan preview", 93)
     artifact_id = uuid4().hex

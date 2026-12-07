@@ -1,12 +1,14 @@
 """Penyusunan isi tiap bab RKS: LLM bila tersedia, isi dasar (structure.py) bila tidak atau bila keluaran tidak valid."""
 from __future__ import annotations
 
+import copy
 import json
 import re
 
 from . import llm
 from .structure import (Ctx, LOCKED_LABELS, baseline_cover, baseline_evaluasi, baseline_ketentuan,
-                        baseline_kualifikasi, baseline_lampiran_i, baseline_subbab, normalize_text)
+                        baseline_kualifikasi, baseline_lampiran_i, baseline_lampiran_iii, baseline_subbab,
+                        baseline_tabel_teknis, normalize_text)
 
 SYSTEM = (
     "Kamu adalah penyusun dokumen pengadaan (Rencana Kerja dan Syarat/RKS) di perusahaan energi BUMN Indonesia. "
@@ -47,11 +49,12 @@ def _ask_json(prompt: str):
 
 # --- cover -------------------------------------------------------------------------------------
 def gen_cover(ctx: Ctx, instruksi: str = "", current: dict | None = None) -> tuple[dict, str]:
-    base = current or baseline_cover(ctx)
+    base = {**baseline_cover(ctx), **(current or {})}
     data = _ask_json(
         f"{_facts(ctx)}\n{_refs(ctx, 'umum', 1500)}\n"
         "Usulkan Kode Bidang Usaha Pertamina (KBUP) dan Klasifikasi Baku Lapangan Usaha Indonesia (KBLI) yang paling "
-        "relevan (1 sampai 3 baris masing-masing). Bila tidak yakin dengan kodenya, tulis kode sebagai [Kode ...] dan beri deskripsi bidangnya.\n"
+        "relevan (1 sampai 3 baris masing-masing). Bila kamu yakin dengan kode KBUP/KBLI riil yang sesuai dengan bidang pekerjaan "
+        "atau tercantum pada referensi, cantumkan kode riilnya; bila tidak yakin, tulis kode sebagai [Kode ...] dan beri deskripsi bidangnya.\n"
         + (f"Instruksi revisi: {instruksi}\n" if instruksi else "") +
         'Balas JSON saja: {"kbup":[{"kode":"","deskripsi":""}],"kbli":[{"kode":"","deskripsi":""}]}')
     if isinstance(data, dict):
@@ -164,20 +167,51 @@ def gen_evaluasi(ctx: Ctx, instruksi: str = "", current: list[dict] | None = Non
 
 
 # --- lampiran I --------------------------------------------------------------------------------
+def _parse_tabel_standar(raw, fallback: list[dict]) -> list[dict]:
+    if isinstance(raw, list):
+        cleaned = []
+        for r in raw[:10]:
+            if not isinstance(r, dict):
+                continue
+            kode = clean(r.get("kode", "")).replace("\n", " ")
+            judul = clean(r.get("judul", "")).replace("\n", " ")
+            if kode and judul:
+                cleaned.append({"kode": kode, "judul": judul})
+        if len(cleaned) >= 2:
+            return [{"no": i, **r} for i, r in enumerate(cleaned, 1)]
+    return [dict(r) for r in fallback]
+
+
 def gen_lampiran_i(ctx: Ctx, instruksi: str = "", current: list[dict] | None = None) -> tuple[list[dict], str]:
-    base = [dict(r) for r in (current or baseline_lampiran_i(ctx))]
+    default_l1 = baseline_lampiran_i(ctx)
+    base = [dict(r) for r in (current or default_l1)]
+    fallback_std = next((r["tabel_standar"] for r in base if isinstance(r.get("tabel_standar"), list) and r["tabel_standar"]),
+                        default_l1[5]["tabel_standar"])
     data = _ask_json(
         f"{_facts(ctx)}\n{_refs(ctx, 'umum')}\nDraf Penjelasan Proyek:\n{json.dumps(base, ensure_ascii=False)}\n\n"
-        "Tulis Lampiran I Penjelasan Proyek dengan 5 bagian: Latar Belakang, Maksud dan Tujuan, Lokasi dan Kondisi Lapangan, "
-        "Dasar Acuan dan Standar, Definisi dan Singkatan. Tiap bagian 3 sampai 6 kalimat atau butir; data proyek yang tidak diketahui "
-        "ditulis sebagai placeholder [..]. " + (f"Instruksi: {instruksi}\n" if instruksi else "") +
-        'Balas JSON saja: {"bagian":[{"judul":"","isi":""}]}')
+        "Tulis Lampiran I Penjelasan Proyek dalam 8 bagian baku berurutan: "
+        "(1) Penjelasan Umum (sertakan ringkasan parameter proyek butir a. sampai h.), (2) Maksud dan Tujuan, "
+        "(3) Judul Pekerjaan, (4) Lokasi Pekerjaan, (5) Filosofi Operasi, (6) Referensi dan Standar Teknis, "
+        "(7) Definisi dan Singkatan, (8) Ringkasan Ruang Lingkup Pekerjaan. "
+        "Tiap bagian 3 sampai 6 kalimat atau butir (minimal 30 kata per bagian); data proyek yang tidak diketahui "
+        "ditulis sebagai placeholder [..]. Sertakan juga daftar 4 sampai 8 standar/kode teknis relevan pada 'tabel_standar'. "
+        + (f"Instruksi: {instruksi}\n" if instruksi else "") +
+        'Balas JSON saja: {"bagian":[{"judul":"","isi":""}],"tabel_standar":[{"kode":"","judul":""}]}')
     rows = data.get("bagian") if isinstance(data, dict) else None
     if isinstance(rows, list):
         out = [(clean(r.get("judul", "")), clean(r.get("isi", ""))) for r in rows if isinstance(r, dict)]
         out = [(t, x) for t, x in out if t and len(x.split()) >= 20]
-        if len(out) >= 4:
-            return [{"nomor": f"I.{i}", "judul": t, "isi": x} for i, (t, x) in enumerate(out, 1)], "llm"
+        if len(out) >= 6:
+            result = [{"nomor": f"I.{i}", "judul": t, "isi": x} for i, (t, x) in enumerate(out, 1)]
+            tabel_std = _parse_tabel_standar(data.get("tabel_standar"), fallback_std)
+            target_part = (
+                next((p for p in result if p["nomor"] == "I.6"
+                      and ("referensi" in p["judul"].casefold() or "standar" in p["judul"].casefold())), None)
+                or next((p for p in result if "referensi" in p["judul"].casefold() or "standar" in p["judul"].casefold()), None)
+                or next((p for p in result if p["nomor"] == "I.6"), result[-1])
+            )
+            target_part["tabel_standar"] = tabel_std
+            return result, "llm"
     return base, "baseline"
 
 
@@ -198,6 +232,152 @@ def gen_subbab(ctx: Ctx, key: str, nomor: str, judul: str, instruksi: str = "",
         text = re.sub(rf"^{re.escape(nomor)}[^\n]*\n", "", text)  # buang judul bila tetap ditulis
         if len(text.split()) >= 40:
             return text, "llm"
+    return base, "baseline"
+
+
+def gen_tabel_teknis(ctx: Ctx, instruksi: str = "", current: dict | None = None) -> tuple[dict, str]:
+    default_tt = baseline_tabel_teknis(ctx)
+    base = copy.deepcopy(default_tt)
+    if isinstance(current, dict):
+        for k in ("personil_inti", "milestone_jadwal", "spesifikasi_abl", "daftar_gambar"):
+            if current.get(k):
+                base[k] = copy.deepcopy(current[k])
+    base["matriks_csms"] = copy.deepcopy(default_tt["matriks_csms"])
+
+    data = _ask_json(
+        f"{_facts(ctx)}\n{_refs(ctx, 'lingkup', 3500)}\nDraf tabel teknis saat ini:\n"
+        f"{json.dumps({k: base[k] for k in ('personil_inti', 'milestone_jadwal', 'spesifikasi_abl', 'daftar_gambar')}, ensure_ascii=False)}\n\n"
+        "Lengkapi komponen tabel teknis Lampiran II secara spesifik untuk pekerjaan ini:\n"
+        "1. personil_inti (3 sampai 6 baris): jabatan, pengalaman, pendidikan, sertifikasi.\n"
+        "2. milestone_jadwal (3 sampai 6 tahap): tahapan, durasi, output. "
+        "Bila jangka waktu/tanggal tidak diketahui, gunakan placeholder [Durasi Tahap] (jangan mengarang angka atau tanggal).\n"
+        "3. spesifikasi_abl (3 sampai 6 item): material/peralatan utama, spesifikasi teknis, approved_brand (gunakan placeholder [..] bila merk spesifik tidak ada di referensi).\n"
+        "4. daftar_gambar: ringkasan daftar gambar acuan/datasheet proyek (atau placeholder [..] bila belum tersedia).\n"
+        "Jangan mencantumkan nilai Rupiah atau nama orang/pejabat karangan.\n"
+        + (f"Instruksi revisi: {instruksi}\n" if instruksi else "") +
+        'Balas JSON saja: {"personil_inti":[{"jabatan":"","pengalaman":"","pendidikan":"","sertifikasi":""}],'
+        '"milestone_jadwal":[{"tahapan":"","durasi":"","output":""}],'
+        '"spesifikasi_abl":[{"material":"","spesifikasi":"","approved_brand":""}],'
+        '"daftar_gambar":""}')
+
+    if not isinstance(data, dict):
+        return base, "baseline"
+
+    out = copy.deepcopy(base)
+    updated = False
+
+    def _clean_line(val) -> str:
+        return clean(val or "").replace("\n", " ")
+
+    p_rows = data.get("personil_inti")
+    if isinstance(p_rows, list):
+        valid = []
+        for r in p_rows[:8]:
+            if not isinstance(r, dict):
+                continue
+            jab = _clean_line(r.get("jabatan"))
+            peng = _clean_line(r.get("pengalaman"))
+            pend = _clean_line(r.get("pendidikan"))
+            sert = _clean_line(r.get("sertifikasi"))
+            if jab and (peng or pend or sert):
+                valid.append({"jabatan": jab, "pengalaman": peng or "[Sesuai kebutuhan pekerjaan]",
+                              "pendidikan": pend or "[Pendidikan relevan]",
+                              "sertifikasi": sert or "[Sertifikasi kompetensi terkait]"})
+        if len(valid) >= 2:
+            out["personil_inti"] = [{"no": i, **r} for i, r in enumerate(valid, 1)]
+            updated = True
+
+    m_rows = data.get("milestone_jadwal")
+    if isinstance(m_rows, list):
+        valid = []
+        for r in m_rows[:8]:
+            if not isinstance(r, dict):
+                continue
+            tahap = _clean_line(r.get("tahapan"))
+            durasi = _clean_line(r.get("durasi"))
+            output = _clean_line(r.get("output"))
+            if tahap and output:
+                valid.append({"tahapan": tahap, "durasi": durasi or "[Durasi Tahap]", "output": output})
+        if len(valid) >= 2:
+            out["milestone_jadwal"] = [{"no": i, **r} for i, r in enumerate(valid, 1)]
+            updated = True
+
+    a_rows = data.get("spesifikasi_abl")
+    if isinstance(a_rows, list):
+        valid = []
+        for r in a_rows[:8]:
+            if not isinstance(r, dict):
+                continue
+            mat = _clean_line(r.get("material"))
+            spek = _clean_line(r.get("spesifikasi"))
+            brand = _clean_line(r.get("approved_brand"))
+            if mat and spek:
+                valid.append({"material": mat, "spesifikasi": spek,
+                              "approved_brand": brand or "[Sesuai Approved Brand List / Setara]"})
+        if len(valid) >= 2:
+            out["spesifikasi_abl"] = [{"no": i, **r} for i, r in enumerate(valid, 1)]
+            updated = True
+
+    dg = data.get("daftar_gambar")
+    if isinstance(dg, str) and len(clean(dg)) >= 10:
+        out["daftar_gambar"] = clean(dg).replace("\n", " ")
+        updated = True
+
+    out["matriks_csms"] = copy.deepcopy(default_tt["matriks_csms"])
+    return (out, "llm") if updated else (base, "baseline")
+
+
+# --- lampiran III ------------------------------------------------------------------------------
+_ROMAN_NUMS = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII")
+
+
+def gen_lampiran_iii(ctx: Ctx, instruksi: str = "", current: dict | None = None) -> tuple[dict, str]:
+    default_l3 = baseline_lampiran_iii(ctx)
+    base = copy.deepcopy(default_l3)
+    if isinstance(current, dict):
+        if current.get("judul_bagian"):
+            base["judul_bagian"] = str(current["judul_bagian"])
+        if current.get("catatan"):
+            base["catatan"] = str(current["catatan"])
+        if isinstance(current.get("items"), list) and current["items"]:
+            base["items"] = copy.deepcopy(current["items"])
+
+    data = _ask_json(
+        f"{_facts(ctx)}\n{_refs(ctx, 'lingkup', 3500)}\nDraf struktur BoQ (tanpa harga) saat ini:\n"
+        f"{json.dumps(base['items'], ensure_ascii=False)}\n\n"
+        "Susun struktur rincian item pekerjaan Bill of Quantity (Unpriced BoQ, 4 sampai 12 baris) yang selaras dengan "
+        "judul pengadaan dan lingkup pekerjaan. Gunakan angka Romawi (I, II, III, ...) untuk kolom 'no'. "
+        "Untuk volume/satuan yang tidak diketahui tulis placeholder [Vol] / [Sat]. "
+        "JANGAN mencantumkan harga, estimasi biaya, atau nominal Rupiah apa pun.\n"
+        + (f"Instruksi revisi: {instruksi}\n" if instruksi else "") +
+        'Balas JSON saja: {"items":[{"no":"I","uraian":"","volume":"","satuan":""}]}')
+
+    rows = data.get("items") if isinstance(data, dict) else None
+    if isinstance(rows, list):
+        out = []
+        for idx, r in enumerate(rows[:12]):
+            if not isinstance(r, dict):
+                continue
+            uraian = clean(r.get("uraian", "")).replace("\n", " ")
+            if len(uraian) < 4:
+                continue
+            no = clean(r.get("no", "")).replace("\n", " ") or (_ROMAN_NUMS[idx] if idx < len(_ROMAN_NUMS) else str(idx + 1))
+            vol = clean(r.get("volume", "")).replace("\n", " ") or "[Vol]"
+            sat = clean(r.get("satuan", "")).replace("\n", " ") or "[Sat]"
+            out.append({
+                "no": no,
+                "uraian": uraian,
+                "volume": vol,
+                "satuan": sat,
+                "material": "[Diisi Penawar]",
+                "jasa": "[Diisi Penawar]",
+            })
+        if 4 <= len(out) <= 12:
+            return {
+                "judul_bagian": base.get("judul_bagian", default_l3["judul_bagian"]),
+                "catatan": base.get("catatan", default_l3["catatan"]),
+                "items": out,
+            }, "llm"
     return base, "baseline"
 
 

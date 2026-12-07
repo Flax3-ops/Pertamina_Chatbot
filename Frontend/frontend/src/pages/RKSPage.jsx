@@ -42,7 +42,7 @@ const lines = (text) =>
 
 /** Teks bab: baris diawali "- " ditampilkan sebagai butir, placeholder [..] disorot agar mudah dilengkapi. */
 function Highlighted({ text }) {
-  const parts = String(text).split(/(\[[^\]]+\])/g)
+  const parts = String(text ?? '').split(/(\[[^\]]+\])/g)
   return parts.map((p, i) =>
     /^\[[^\]]+\]$/.test(p) ? (
       <mark
@@ -69,7 +69,7 @@ function TextBlock({ text }) {
   )
 }
 
-function SimpleTable({ headers, rows }) {
+function SimpleTable({ headers, rows, totalLastRow = false }) {
   return (
     <div className="mt-2.5 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700/70">
       <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
@@ -83,15 +83,25 @@ function SimpleTable({ headers, rows }) {
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-200/70 bg-white dark:divide-slate-700/60 dark:bg-slate-900/40">
-          {rows.map((r, i) => (
-            <tr key={i}>
-              {r.map((c, j) => (
-                <td key={j} className="px-3 py-2 align-top">
-                  <Highlighted text={c} />
-                </td>
-              ))}
-            </tr>
-          ))}
+          {rows.map((r, i) => {
+            const isTotal = totalLastRow && i === rows.length - 1
+            return (
+              <tr
+                key={i}
+                className={
+                  isTotal
+                    ? 'bg-slate-100/90 font-semibold text-slate-900 dark:bg-slate-800/80 dark:text-slate-100'
+                    : undefined
+                }
+              >
+                {r.map((c, j) => (
+                  <td key={j} className="px-3 py-2 align-top">
+                    <Highlighted text={c ?? ''} />
+                  </td>
+                ))}
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -123,6 +133,38 @@ function ChapterPreview({ content }) {
     )
   }
   const cover = content.cover || {}
+  const coverMeta = [
+    { label: 'Unit Kerja', value: cover.unit_kerja },
+    { label: 'Mata Anggaran', value: cover.mata_anggaran },
+    { label: 'No. PPC / PR', value: cover.ppc_pr_no },
+    { label: 'Tanggal', value: cover.tanggal },
+    { label: 'Revisi', value: cover.revisi },
+  ].filter((m) => m.value !== undefined && m.value !== null && String(m.value).trim() !== '')
+
+  const evalItems = content.evaluasi || []
+  const evalTotalBobot = evalItems.reduce((sum, x) => sum + (Number(x.bobot) || 0), 0)
+  const evalRows = evalItems.map((x) => [
+    String(x.no ?? ''),
+    x.kriteria ?? '',
+    x.parameter ?? '',
+    x.dokumen ?? '',
+    String(x.bobot ?? ''),
+  ])
+  if (evalRows.length > 0) {
+    evalRows.push(['', 'Total Bobot', '', '', String(evalTotalBobot)])
+  }
+
+  const tabelTeknis = content.lampiran_ii?.tabel_teknis
+  const hasTabelTeknis =
+    Boolean(tabelTeknis) &&
+    ((Array.isArray(tabelTeknis.personil_inti) && tabelTeknis.personil_inti.length > 0) ||
+      (Array.isArray(tabelTeknis.milestone_jadwal) && tabelTeknis.milestone_jadwal.length > 0) ||
+      (Array.isArray(tabelTeknis.spesifikasi_abl) && tabelTeknis.spesifikasi_abl.length > 0) ||
+      (Array.isArray(tabelTeknis.matriks_csms) && tabelTeknis.matriks_csms.length > 0) ||
+      Boolean(tabelTeknis.daftar_gambar))
+
+  const boqItems = Array.isArray(content.lampiran_iii?.items) ? content.lampiran_iii.items : []
+
   return (
     <div className="mt-4 space-y-3">
       <Section title="1. Cover, KBUP, dan KBLI" open>
@@ -134,6 +176,18 @@ function ChapterPreview({ content }) {
             <Highlighted text={cover.nomor_rks || ''} />
           </p>
         </div>
+        {coverMeta.length > 0 && (
+          <dl className="grid grid-cols-1 gap-2.5 rounded-lg border border-slate-200 bg-white/80 p-3 text-xs sm:grid-cols-2 dark:border-slate-700/70 dark:bg-slate-900/40">
+            {coverMeta.map((m) => (
+              <div key={m.label} className="space-y-0.5">
+                <dt className="font-semibold text-slate-700 dark:text-slate-200">{m.label}</dt>
+                <dd className="whitespace-pre-line text-slate-600 dark:text-slate-300">
+                  <Highlighted text={m.value} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
         <SimpleTable
           headers={['KBUP', 'Deskripsi']}
           rows={(cover.kbup || []).map((x) => [x.kode, x.deskripsi])}
@@ -171,13 +225,8 @@ function ChapterPreview({ content }) {
       <Section title="4. Persyaratan Evaluasi Teknis (bobot total 100)">
         <SimpleTable
           headers={['No', 'Kriteria', 'Parameter', 'Dokumen', 'Bobot']}
-          rows={(content.evaluasi || []).map((x) => [
-            String(x.no),
-            x.kriteria,
-            x.parameter,
-            x.dokumen,
-            String(x.bobot),
-          ])}
+          rows={evalRows}
+          totalLastRow={evalRows.length > 0}
         />
       </Section>
 
@@ -188,6 +237,16 @@ function ChapterPreview({ content }) {
               {s.nomor} {s.judul}
             </h4>
             <TextBlock text={s.isi} />
+            {Array.isArray(s.tabel_standar) && s.tabel_standar.length > 0 && (
+              <SimpleTable
+                headers={['No', 'Kode / Standar', 'Judul / Ruang Lingkup Acuan']}
+                rows={s.tabel_standar.map((r, idx) => [
+                  String(r.no ?? idx + 1),
+                  r.kode ?? '',
+                  r.judul ?? '',
+                ])}
+              />
+            )}
           </div>
         ))}
       </Section>
@@ -201,7 +260,112 @@ function ChapterPreview({ content }) {
             <TextBlock text={s.isi} />
           </div>
         ))}
+        {hasTabelTeknis && (
+          <div className="mt-3 space-y-3 border-t border-slate-200 pt-3 dark:border-slate-700/70">
+            {Array.isArray(tabelTeknis.personil_inti) && tabelTeknis.personil_inti.length > 0 && (
+              <div>
+                <h4 className="mt-2 mb-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  Tabel II.1 Kualifikasi Personil Inti Proyek
+                </h4>
+                <SimpleTable
+                  headers={['No', 'Jabatan', 'Pengalaman', 'Pendidikan', 'Sertifikasi / Disiplin']}
+                  rows={tabelTeknis.personil_inti.map((r, idx) => [
+                    String(r.no ?? idx + 1),
+                    r.jabatan ?? '',
+                    r.pengalaman ?? '',
+                    r.pendidikan ?? '',
+                    r.sertifikasi ?? '',
+                  ])}
+                />
+              </div>
+            )}
+            {Array.isArray(tabelTeknis.milestone_jadwal) &&
+              tabelTeknis.milestone_jadwal.length > 0 && (
+                <div>
+                  <h4 className="mt-2 mb-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    Tabel II.2 Rencana Jangka Waktu &amp; Milestone
+                  </h4>
+                  <SimpleTable
+                    headers={['No', 'Tahapan Pekerjaan', 'Durasi', 'Output / Deliverable']}
+                    rows={tabelTeknis.milestone_jadwal.map((r, idx) => [
+                      String(r.no ?? idx + 1),
+                      r.tahapan ?? '',
+                      r.durasi ?? '',
+                      r.output ?? '',
+                    ])}
+                  />
+                </div>
+              )}
+            {Array.isArray(tabelTeknis.spesifikasi_abl) &&
+              tabelTeknis.spesifikasi_abl.length > 0 && (
+                <div>
+                  <h4 className="mt-2 mb-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    Tabel II.3 Spesifikasi Teknis Material &amp; Approved Brand List (ABL)
+                  </h4>
+                  <SimpleTable
+                    headers={[
+                      'No',
+                      'Material / Produk',
+                      'Spesifikasi Minimum',
+                      'Approved Brand / Origin',
+                    ]}
+                    rows={tabelTeknis.spesifikasi_abl.map((r, idx) => [
+                      String(r.no ?? idx + 1),
+                      r.material ?? '',
+                      r.spesifikasi ?? '',
+                      r.approved_brand ?? '',
+                    ])}
+                  />
+                </div>
+              )}
+            {Array.isArray(tabelTeknis.matriks_csms) && tabelTeknis.matriks_csms.length > 0 && (
+              <div>
+                <h4 className="mt-2 mb-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  Tabel II.4 Matriks Klasifikasi Risiko &amp; CSMS
+                </h4>
+                <SimpleTable
+                  headers={['Kualifikasi CSMS', 'Risiko Rendah', 'Risiko Sedang', 'Risiko Tinggi']}
+                  rows={tabelTeknis.matriks_csms.map((r) => [
+                    r.kualifikasi ?? '',
+                    r.low ?? '',
+                    r.medium ?? '',
+                    r.high ?? '',
+                  ])}
+                />
+              </div>
+            )}
+            {tabelTeknis.daftar_gambar && (
+              <div>
+                <h4 className="mt-2 mb-1 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  Daftar Gambar Teknis
+                </h4>
+                <TextBlock text={tabelTeknis.daftar_gambar} />
+              </div>
+            )}
+          </div>
+        )}
       </Section>
+
+      {boqItems.length > 0 && (
+        <Section title="Lampiran III. Struktur Bill of Quantity (BoQ — Tanpa Harga)">
+          {content.lampiran_iii?.catatan && (
+            <p className="text-xs italic text-slate-500 dark:text-slate-400">
+              <Highlighted text={content.lampiran_iii.catatan} />
+            </p>
+          )}
+          <SimpleTable
+            headers={['No', 'Uraian Pekerjaan', 'Vol.', 'Sat.', 'Material (Rp)', 'Jasa (Rp)']}
+            rows={boqItems.map((x, i) => [
+              String(x.no ?? i + 1),
+              x.uraian ?? '',
+              String(x.volume ?? ''),
+              String(x.satuan ?? ''),
+              String(x.material ?? '[Diisi Penawar]'),
+              String(x.jasa ?? '[Diisi Penawar]'),
+            ])}
+          />
+        </Section>
+      )}
     </div>
   )
 }
@@ -735,7 +899,7 @@ export default function RKSPage() {
                   rows={2}
                   value={instruksi}
                   onChange={(e) => setInstruksi(e.target.value)}
-                  placeholder="cth. ganti pengawas pekerjaannya menjadi Kepala Terminal / perjelas subbab II.3"
+                  placeholder="cth. ganti pengawas pekerjaannya menjadi Kepala Terminal / perjelas subbab II.3 / tambah item di Lampiran III BoQ"
                   className="input-field flex-1"
                 />
                 <button
