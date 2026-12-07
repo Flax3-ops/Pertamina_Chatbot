@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Optional, Type
 from pydantic import BaseModel, Field
 from langchain_core.tools import BaseTool
@@ -10,6 +11,21 @@ from tools.tender.contract_archive import ContractArchive
 from .archive import AmendmentArchive
 from .builder import build_amendment_docx
 from .extractor import extract_context_from_contract
+
+
+_IKN_QUERY = re.compile(r"\bIKN\b", re.IGNORECASE)
+
+
+def _hari(value, placeholder: str) -> str:
+    """'N hari' bila angka valid; selain itu placeholder (bukan 'None hari')."""
+    try:
+        return f"{int(value)} hari" if value is not None and int(value) > 0 else f"[{placeholder}] hari"
+    except (TypeError, ValueError):
+        return f"[{placeholder}] hari"
+
+
+def _teks(value, placeholder: str) -> str:
+    return str(value).strip() if value is not None and str(value).strip() else f"[{placeholder}]"
 
 
 class GenerateAmendmentInput(BaseModel):
@@ -65,7 +81,13 @@ class GenerateAmendmentDocumentTool(BaseTool):
             if not matched_contract and len(contracts) == 1:
                 matched_contract = contracts[0]
 
-        # Fallback jika belum ada kontrak tersimpan atau pencarian default ke template DPPU IKN
+        # Template DPPU IKN hanya bila pengguna memintanya secara eksplisit (kueri memuat "IKN").
+        if not matched_contract and not _IKN_QUERY.search(contract_query or ""):
+            return (
+                "Kontrak induk belum dipilih atau belum ditemukan di Gudang Kontrak. "
+                "Silakan pilih kontrak induk atau unggah kontrak induk (DOCX/PDF) di halaman Amandemen, "
+                "lalu ulangi permintaan ini."
+            )
         if not matched_contract:
             matched_contract = {
                 "id": "template_ikn",
@@ -111,12 +133,12 @@ class GenerateAmendmentDocumentTool(BaseTool):
                 f"✅ **Dokumen Amandemen Berhasil Disusun Lengkap!**\n\n"
                 f"- **Pekerjaan**: {extracted['project_name']}\n"
                 f"- **Tingkat**: {lvl}\n"
-                f"- **Referensi Kontrak Induk**: `{extracted['contract_ref']}` ({extracted['contract_date']})\n"
-                f"- **Para Pihak**: {extracted['company_name']} & {extracted['contractor_name']}\n"
+                f"- **Referensi Kontrak Induk**: `{_teks(extracted.get('contract_ref'), 'Nomor Kontrak')}` ({_teks(extracted.get('contract_date'), 'Tanggal Kontrak')})\n"
+                f"- **Para Pihak**: {_teks(extracted.get('company_name'), 'Nama Perusahaan')} & {_teks(extracted.get('contractor_name'), 'Nama Kontraktor')}\n"
                 f"- **Lampiran Resmi Disertakan**:\n"
                 f"  1. **Lampiran B-I**: Lingkup Pekerjaan (Pekerjaan Persiapan, Sipil & Struktur, Mekanikal & Pemipaan, Elektrikal, HSE)\n"
                 f"  2. **Lampiran C-I**: Harga Kontrak & Ketentuan Pembayaran (Tabel Rekapitulasi Material, Jasa, Margin Risiko 8%, Total, Pembulatan)\n"
-                f"  3. **Lampiran D-II**: Jangka Waktu & Jadwal Pelaksanaan Pekerjaan (MPP {extracted.get('mpp_hari', 839)} hari, MPL {extracted.get('mpl_hari', 749)} hari, MPA {extracted.get('mpa_hari', 90)} hari)\n"
+                f"  3. **Lampiran D-II**: Jangka Waktu & Jadwal Pelaksanaan Pekerjaan (MPP {_hari(extracted.get('mpp_hari'), 'MPP')}, MPL {_hari(extracted.get('mpl_hari'), 'MPL')}, MPA {_hari(extracted.get('mpa_hari'), 'MPA')})\n"
                 f"  4. **Lampiran G-II**: Dokumen Pengadaan & Berita Acara Klarifikasi / Negosiasi\n"
                 f"  5. **Halaman Pembatas Resmi**: Lembar Divider 'LAMPIRAN AMENDEMEN'\n"
                 f"- **File DOCX Tersimpan**: `{filename}` di folder `./output/`\n"

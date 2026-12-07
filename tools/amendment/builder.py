@@ -90,6 +90,91 @@ def _num_words(value: Any) -> str:
     return angka_ke_terbilang(value) if not isinstance(value, str) else "[terbilang]"
 
 
+def _awal_kontrak_teks(params: Dict[str, Any], tanggal_sp3mk: Any) -> str:
+    """Frasa awal pekerjaan. Tanpa jenis_amandemen: perilaku lama (TANGGAL SP3MK).
+    Dengan jenis: SP3MK hanya bila ada; bila tidak, TANGGAL DIMULAINYA PEKERJAAN (kontrak-02 §7.5)."""
+    if not _jenis_valid(params):
+        return f"{tanggal_sp3mk} TANGGAL SP3MK"
+    if not _blank(params.get("tanggal_sp3mk")):
+        return f"{params.get('tanggal_sp3mk')} TANGGAL SP3MK"
+    mulai = params.get("tanggal_mulai_pekerjaan")
+    mulai = "[Tanggal dimulainya pekerjaan]" if _blank(mulai) else f"tanggal {mulai}"
+    return f"{mulai} TANGGAL DIMULAINYA PEKERJAAN"
+
+
+def _gabung_dan(items: list[str]) -> str:
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " dan " + items[-1]
+
+
+def _klausul_lampiran_jenis(lampiran: list[str], amendment_level: str) -> str:
+    """Kalimat 'Mengubah beberapa ketentuan ...' disusun dari daftar lampiran (kontrak-02 §7.5)."""
+    kontrak = _gabung_dan([f"Lampiran {n[0]} KONTRAK" for n in lampiran])
+    amen = _gabung_dan([f"Lampiran {n} {amendment_level}" for n in lampiran])
+    return (f"Mengubah beberapa ketentuan dalam {kontrak} dengan perubahan yang masing-masing "
+            f"terdapat dalam {amen}.")
+
+
+def _teks_butir5_jenis(params: Dict[str, Any], nomor_sp3mk: Any, amendment_level: str, label_d: str) -> str:
+    """Butir 5 Pokok-Pokok Kontrak untuk amandemen per jenis: masa berlaku dalam HARI KALENDER."""
+    durasi = _pnum(params, "durasi_kontrak_hari", 180, "[Durasi kontrak hari]")
+    durasi = durasi if isinstance(durasi, str) else int(durasi)
+    if not _blank(params.get("tanggal_sp3mk")):
+        awal = f"pada tanggal {params.get('tanggal_sp3mk')} TANGGAL SP3MK No.{nomor_sp3mk}"
+    else:
+        awal = f"sejak {_awal_kontrak_teks(params, None)}"
+    return (
+        f"5. KONTRAK ini mulai berlaku {awal} dan akan tetap berlaku sampai dengan {durasi} ({_num_words(durasi)}) "
+        "HARI KALENDER setelah berakhirnya MASA PENYELESAIAN PEKERJAAN (MPP) dan MASA PEMELIHARAAN (MP) "
+        f"(untuk penyelesaian pembayaran tagihan KONTRAKTOR) sebagaimana diuraikan dalam Lampiran {label_d} "
+        f"{amendment_level}, kecuali diakhiri lebih awal sesuai dengan ketentuan KONTRAK ini."
+    )
+
+
+def _render_pasal_7_9(doc: Document, params: Dict[str, Any], amendment_level: str, label_d: str):
+    """Lampiran C-R (waktu): hanya pasal 7.9, masa berlaku jaminan pelaksanaan."""
+    try:
+        hari = int(params.get("jaminan_pelaksanaan_min_hari") or 30)
+    except (TypeError, ValueError):
+        hari = 30
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    p.paragraph_format.space_after = Pt(6)
+    p.paragraph_format.line_spacing = 1.15
+    r = p.add_run(
+        "7.9 Jaminan Pelaksanaan berlaku sejak diterbitkan sampai dengan sekurang-kurangnya sebesar "
+        f"MASA PENYELESAIAN PEKERJAAN (MPP) sebagaimana diuraikan dalam Lampiran {label_d} {amendment_level} "
+        f"ditambah {hari} ({angka_ke_terbilang(hari)}) HARI KALENDER."
+    )
+    r.font.name = "Arial"
+    r.font.size = Pt(9.5)
+
+
+def _render_lampiran_c_waktu(doc: Document, params: Dict[str, Any], amendment_level: str, label: str, label_d: str):
+    doc.add_page_break()
+    p_top = doc.add_paragraph()
+    p_top.paragraph_format.space_after = Pt(6)
+    r_top = p_top.add_run(f"Lampiran {label} {amendment_level}")
+    r_top.font.name = "Arial"
+    r_top.font.size = Pt(10)
+    r_top.bold = True
+    p_title = doc.add_paragraph()
+    p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p_title.paragraph_format.space_after = Pt(12)
+    r_title = p_title.add_run("HARGA KONTRAK DAN KETENTUAN PEMBAYARAN")
+    r_title.font.name = "Arial"
+    r_title.font.size = Pt(11)
+    r_title.bold = True
+    p_intro = doc.add_paragraph()
+    p_intro.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    p_intro.paragraph_format.space_after = Pt(6)
+    r_intro = p_intro.add_run("Mengubah ketentuan dalam Pasal 7 ayat 7.9 Lampiran C KONTRAK, menjadi sebagai berikut:")
+    r_intro.font.name = "Arial"
+    r_intro.font.size = Pt(9.5)
+    _render_pasal_7_9(doc, params, amendment_level, label_d)
+
+
 def set_cell_border(cell, **kwargs):
     """Set cell borders; kwargs: top, bottom, left, right with values like {'sz': 12, 'val': 'single', 'color': 'FF0000'}"""
     tcPr = cell._tc.get_or_add_tcPr()
@@ -218,14 +303,14 @@ def _get_rekapitulasi_data(total_bulat: float | int, params: Dict[str, Any]) -> 
     }
 
 
-def _render_lampiran_b(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str):
+def _render_lampiran_b(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str, label: str = "B-I"):
     """Render Lampiran B-I: Lingkup Pekerjaan sesuai standar resmi Pertamina."""
     doc.add_page_break()
 
     # Header label lampiran
     p_top = doc.add_paragraph()
     p_top.paragraph_format.space_after = Pt(6)
-    r_top = p_top.add_run(f"Lampiran B-I {amendment_level}")
+    r_top = p_top.add_run(f"Lampiran {label} {amendment_level}")
     r_top.font.name = "Arial"
     r_top.font.size = Pt(10)
     r_top.bold = True
@@ -350,14 +435,14 @@ def _render_lampiran_b(doc: Document, params: Dict[str, Any], amendment_level: s
     _add_bullet(doc, "a. Safety Sign DPPU", indent_inches=0.4, space_after=4)
 
 
-def _render_lampiran_c(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str):
+def _render_lampiran_c(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str, label: str = "C-I"):
     """Render Lampiran C-I: Harga Kontrak dan Ketentuan Pembayaran lengkap dengan Tabel Rekapitulasi."""
     doc.add_page_break()
 
     # Header label lampiran
     p_top = doc.add_paragraph()
     p_top.paragraph_format.space_after = Pt(6)
-    r_top = p_top.add_run(f"Lampiran C-I {amendment_level}")
+    r_top = p_top.add_run(f"Lampiran {label} {amendment_level}")
     r_top.font.name = "Arial"
     r_top.font.size = Pt(10)
     r_top.bold = True
@@ -524,14 +609,14 @@ def _render_lampiran_c(doc: Document, params: Dict[str, Any], amendment_level: s
     r_term.font.size = Pt(9.5)
 
 
-def _render_lampiran_d(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str):
+def _render_lampiran_d(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str, label: str = "D-II"):
     """Render Lampiran D-II: Jangka Waktu dan Jadwal Pelaksanaan Pekerjaan (MPP, MPL, MPA, SP3MK)."""
     doc.add_page_break()
 
     # Header label lampiran
     p_top = doc.add_paragraph()
     p_top.paragraph_format.space_after = Pt(6)
-    r_top = p_top.add_run(f"Lampiran D-II {amendment_level}")
+    r_top = p_top.add_run(f"Lampiran {label} {amendment_level}")
     r_top.font.name = "Arial"
     r_top.font.size = Pt(10)
     r_top.bold = True
@@ -614,7 +699,7 @@ def _render_lampiran_d(doc: Document, params: Dict[str, Any], amendment_level: s
     p5.paragraph_format.line_spacing = 1.15
     r5 = p5.add_run(
         f"5. TANGGAL SELESAINYA PEKERJAAN adalah {mpl_hari} ({mpl_words}) HARI KALENDER "
-        f"atau sejak {tanggal_sp3mk} TANGGAL SP3MK."
+        f"atau sejak {_awal_kontrak_teks(params, tanggal_sp3mk)}."
     )
     r5.font.name = "Arial"
     r5.font.size = Pt(9.5)
@@ -633,14 +718,14 @@ def _render_lampiran_d(doc: Document, params: Dict[str, Any], amendment_level: s
     r6.font.size = Pt(9.5)
 
 
-def _render_lampiran_g(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str):
+def _render_lampiran_g(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str, label: str = "G-II"):
     """Render Lampiran G-II: Dokumen Pengadaan & Risalah Rapat / Negosiasi."""
     doc.add_page_break()
 
     # Header label lampiran
     p_top = doc.add_paragraph()
     p_top.paragraph_format.space_after = Pt(6)
-    r_top = p_top.add_run(f"Lampiran G-II {amendment_level}")
+    r_top = p_top.add_run(f"Lampiran {label} {amendment_level}")
     r_top.font.name = "Arial"
     r_top.font.size = Pt(10)
     r_top.bold = True
@@ -657,7 +742,10 @@ def _render_lampiran_g(doc: Document, params: Dict[str, Any], amendment_level: s
     p_intro = doc.add_paragraph()
     p_intro.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p_intro.paragraph_format.space_after = Pt(8)
-    r_intro = p_intro.add_run("Menambah ketentuan Pasal 9 Lampiran G KONTRAK dan Lampiran G-I AMENDEMEN menjadi sebagai berikut:")
+    r_intro = p_intro.add_run(
+        "Menambah ketentuan Pasal 9 Lampiran G KONTRAK menjadi sebagai berikut:" if _jenis_valid(params)
+        else "Menambah ketentuan Pasal 9 Lampiran G KONTRAK dan Lampiran G-I AMENDEMEN menjadi sebagai berikut:"
+    )
     r_intro.font.name = "Arial"
     r_intro.font.size = Pt(9.5)
 
@@ -678,6 +766,10 @@ def _render_lampiran_g(doc: Document, params: Dict[str, Any], amendment_level: s
     ]
 
     docs = params.get("dokumen_pengadaan") or default_docs
+    if _jenis_valid(params) and not params.get("dokumen_pengadaan"):
+        awal = _huruf_awal(params)
+        sumber = params.get("dasar_dokumen") or ["[Dokumen pengadaan amandemen belum diisi]"]
+        docs = [f"{chr(ord(awal) + i) if ord(awal) + i <= ord('z') else awal}. {t}" for i, t in enumerate(sumber)]
     for doc_item in docs:
         p_item = doc.add_paragraph()
         p_item.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
@@ -718,6 +810,9 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     Struktur dan tata letak 100% mengikuti standar resmi contoh PDF IKN.
     """
     doc = Document()
+    jenis = _jenis_valid(params)
+    lampiran = lampiran_untuk(params)
+    lamp = {n[0]: n for n in lampiran}
 
     # 1. Page Margins Setup
     sections = doc.sections
@@ -746,6 +841,16 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
         frun.font.name = "Arial"
         frun.font.size = Pt(8)
         frun.font.color.rgb = RGBColor(120, 120, 120)
+
+    if "nilai" in jenis:
+        p_warn = doc.add_paragraph()
+        r_warn = p_warn.add_run(
+            "DRAF — AMANDEMEN BERNILAI BELUM TERVALIDASI (T-01). JANGAN DIPAKAI UNTUK KONTRAK SUNGGUHAN."
+        )
+        r_warn.bold = True
+        r_warn.font.name = "Arial"
+        r_warn.font.size = Pt(10)
+        r_warn.font.color.rgb = RGBColor(192, 0, 0)
 
     # 2. Main Title Section
     title_p = doc.add_paragraph()
@@ -1114,40 +1219,49 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
             f"dengan perubahan yang masing-masing terdapat dalam Lampiran B-I {amendment_level}, Lampiran C-I {amendment_level}, "
             f"Lampiran D-II {amendment_level}, dan Lampiran G-II {amendment_level}."
         )
+    if jenis and _blank(params.get("klausul_lampiran")):
+        klausul_lampiran = _klausul_lampiran_jenis(lampiran, amendment_level)
     r = p_i.add_run(klausul_lampiran)
     r.font.name = "Arial"
     r.font.size = Pt(9.5)
 
+    # Penomoran romawi berurutan (tanpa jenis: urutan lama I, II, [III], ...)
+    _nomor = iter(["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"])
+    next(_nomor)  # "I" dipakai butir lampiran di atas
+
     # II. Perubahan Lingkup Pekerjaan
-    p_ii = doc.add_paragraph()
-    p_ii.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    p_ii.paragraph_format.left_indent = Inches(0.4)
-    p_ii.paragraph_format.space_after = Pt(6)
-    r = p_ii.add_run("II.  Mengubah butir 2 POKOK-POKOK KONTRAK sebagai berikut:\n")
-    r.bold = True
-    r.font.name = "Arial"
-    r.font.size = Pt(10)
-    lingkup_pekerjaan = params.get(
-        "lingkup_pekerjaan",
-        f"2. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR adalah {project_name} dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B-I {amendment_level}."
-    )
-    if _blank(lingkup_pekerjaan) and not _is_ikn(params):
-        lingkup_pekerjaan = (
-            f"2. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR adalah {project_name} "
-            f"dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B-I {amendment_level}."
+    if not jenis or "lingkup" in jenis:
+        p_ii = doc.add_paragraph()
+        p_ii.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p_ii.paragraph_format.left_indent = Inches(0.4)
+        p_ii.paragraph_format.space_after = Pt(6)
+        r = p_ii.add_run(f"{next(_nomor)}.  Mengubah butir 2 POKOK-POKOK KONTRAK sebagai berikut:\n")
+        r.bold = True
+        r.font.name = "Arial"
+        r.font.size = Pt(10)
+        lingkup_pekerjaan = params.get(
+            "lingkup_pekerjaan",
+            f"2. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR adalah {project_name} dengan ruang lingkup sebagaimana diuraikan dalam Lampiran {lamp.get('B', 'B-I')} {amendment_level}."
         )
-    r = p_ii.add_run(lingkup_pekerjaan)
-    r.font.name = "Arial"
-    r.font.size = Pt(9.5)
+        if _blank(lingkup_pekerjaan) and not _is_ikn(params):
+            lingkup_pekerjaan = (
+                f"2. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR adalah {project_name} "
+                f"dengan ruang lingkup sebagaimana diuraikan dalam Lampiran {lamp.get('B', 'B-I')} {amendment_level}."
+            )
+        r = p_ii.add_run(lingkup_pekerjaan)
+        r.font.name = "Arial"
+        r.font.size = Pt(9.5)
 
     # III. Tambahan Spesifik Pekerjaan (jika ada)
     tambahan_pekerjaan = params.get("tambahan_pekerjaan", None)
+    if jenis and "lingkup" not in jenis:
+        tambahan_pekerjaan = None
     if tambahan_pekerjaan:
         p_iii = doc.add_paragraph()
         p_iii.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
         p_iii.paragraph_format.left_indent = Inches(0.4)
         p_iii.paragraph_format.space_after = Pt(6)
-        r = p_iii.add_run("III. Mengubah butir 3 POKOK-POKOK KONTRAK sebagai berikut:\n")
+        r = p_iii.add_run(f"{next(_nomor)}. Mengubah butir 3 POKOK-POKOK KONTRAK sebagai berikut:\n")
         r.bold = True
         r.font.name = "Arial"
         r.font.size = Pt(10)
@@ -1156,54 +1270,60 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
         r.font.size = Pt(9.5)
 
     # IV. Perubahan Nilai Pekerjaan / Harga Kontrak
-    nilai_angka = _pnum(params, "nilai_pekerjaan_baru", 28642900000, "")
-    if isinstance(nilai_angka, str):
-        str_angka, str_terbilang = "[Nilai Pekerjaan]", "([terbilang])"
-    else:
-        str_angka, str_terbilang = format_rupiah_lengkap(nilai_angka)
-    p_iv = doc.add_paragraph()
-    p_iv.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    p_iv.paragraph_format.left_indent = Inches(0.4)
-    p_iv.paragraph_format.space_after = Pt(6)
-    idx_rom_iv = "IV" if tambahan_pekerjaan else "III"
-    r = p_iv.add_run(f"{idx_rom_iv}. Mengubah butir 4 Pokok – Pokok Kontrak sebagai berikut:\n")
-    r.bold = True
-    r.font.name = "Arial"
-    r.font.size = Pt(10)
-    r = p_iv.add_run(f"4. Nilai PEKERJAAN yang harus dibayar oleh PERUSAHAAN adalah sebesar {str_angka} {str_terbilang} belum termasuk Pajak Pertambahan Nilai (PPN) sesuai ketentuan yang berlaku dengan tata cara pembayaran sebagaimana diuraikan dalam Lampiran C KONTRAK (“")
-    r.font.name = "Arial"
-    r.font.size = Pt(9.5)
-    r = p_iv.add_run("HARGA KONTRAK")
-    r.bold = True
-    r.font.name = "Arial"
-    r.font.size = Pt(9.5)
-    r = p_iv.add_run("”)")
-    r.font.name = "Arial"
-    r.font.size = Pt(9.5)
+    if not jenis or "nilai" in jenis:
+        nilai_angka = _pnum(params, "nilai_pekerjaan_baru", 28642900000, "")
+        if isinstance(nilai_angka, str):
+            str_angka, str_terbilang = "[Nilai Pekerjaan]", "([terbilang])"
+        else:
+            str_angka, str_terbilang = format_rupiah_lengkap(nilai_angka)
+        p_iv = doc.add_paragraph()
+        p_iv.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p_iv.paragraph_format.left_indent = Inches(0.4)
+        p_iv.paragraph_format.space_after = Pt(6)
+        idx_rom_iv = next(_nomor)
+        r = p_iv.add_run(f"{idx_rom_iv}. Mengubah butir 4 Pokok – Pokok Kontrak sebagai berikut:\n")
+        r.bold = True
+        r.font.name = "Arial"
+        r.font.size = Pt(10)
+        r = p_iv.add_run(f"4. Nilai PEKERJAAN yang harus dibayar oleh PERUSAHAAN adalah sebesar {str_angka} {str_terbilang} belum termasuk Pajak Pertambahan Nilai (PPN) sesuai ketentuan yang berlaku dengan tata cara pembayaran sebagaimana diuraikan dalam Lampiran C KONTRAK (“")
+        r.font.name = "Arial"
+        r.font.size = Pt(9.5)
+        r = p_iv.add_run("HARGA KONTRAK")
+        r.bold = True
+        r.font.name = "Arial"
+        r.font.size = Pt(9.5)
+        r = p_iv.add_run("”)")
+        r.font.name = "Arial"
+        r.font.size = Pt(9.5)
 
     # V. Perubahan Jangka Waktu Pelaksanaan / SP3MK
     tanggal_sp3mk = _pv(params, "tanggal_sp3mk", "14 Maret 2024", "[Tanggal SP3MK]")
     nomor_sp3mk = _pv(params, "nomor_sp3mk", "SP3MK-007/PND900000/2024-S0", "[Nomor SP3MK]")
     durasi_mpp = _pnum(params, "durasi_bulan_pemeliharaan", 6, "[jumlah]")
-    p_v = doc.add_paragraph()
-    p_v.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-    p_v.paragraph_format.left_indent = Inches(0.4)
-    p_v.paragraph_format.space_after = Pt(6)
-    idx_rom_v = "V" if tambahan_pekerjaan else "IV"
-    r = p_v.add_run(f"{idx_rom_v}.  Mengubah butir 5 Pokok – Pokok Kontrak sebagai berikut:\n")
-    r.bold = True
-    r.font.name = "Arial"
-    r.font.size = Pt(10)
-    r = p_v.add_run(f"5. KONTRAK ini mulai berlaku pada tanggal pada {tanggal_sp3mk} TANGGAL SP3MK No.{nomor_sp3mk} dan akan tetap berlaku sampai dengan {durasi_mpp} ({_num_words(durasi_mpp)}) BULAN setelah berakhirnya MASA PENYELESAIAN PEKERJAAN (MPP) dan MASA PEMELIHARAAN (untuk penyelesaian pembayaran tagihan KONTRAKTOR) sebagaimana diuraikan dalam Lampiran D-II {amendment_level}, kecuali diakhiri lebih awal sesuai dengan ketentuan KONTRAK ini.")
-    r.font.name = "Arial"
-    r.font.size = Pt(9.5)
+    if not jenis or "waktu" in jenis:
+        p_v = doc.add_paragraph()
+        p_v.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p_v.paragraph_format.left_indent = Inches(0.4)
+        p_v.paragraph_format.space_after = Pt(6)
+        idx_rom_v = next(_nomor)
+        r = p_v.add_run(f"{idx_rom_v}.  Mengubah butir 5 Pokok – Pokok Kontrak sebagai berikut:\n")
+        r.bold = True
+        r.font.name = "Arial"
+        r.font.size = Pt(10)
+        if jenis:
+            teks_v = _teks_butir5_jenis(params, nomor_sp3mk, amendment_level, lamp.get("D", "D-II"))
+        else:
+            teks_v = f"5. KONTRAK ini mulai berlaku pada tanggal pada {tanggal_sp3mk} TANGGAL SP3MK No.{nomor_sp3mk} dan akan tetap berlaku sampai dengan {durasi_mpp} ({_num_words(durasi_mpp)}) BULAN setelah berakhirnya MASA PENYELESAIAN PEKERJAAN (MPP) dan MASA PEMELIHARAAN (untuk penyelesaian pembayaran tagihan KONTRAKTOR) sebagaimana diuraikan dalam Lampiran D-II {amendment_level}, kecuali diakhiri lebih awal sesuai dengan ketentuan KONTRAK ini."
+        r = p_v.add_run(teks_v)
+        r.font.name = "Arial"
+        r.font.size = Pt(9.5)
 
     # VI. Ketentuan yang Tidak Diubah Tetap Berlaku
     p_vi = doc.add_paragraph()
     p_vi.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p_vi.paragraph_format.left_indent = Inches(0.4)
     p_vi.paragraph_format.space_after = Pt(6)
-    idx_rom_vi = "VI" if tambahan_pekerjaan else "V"
+    idx_rom_vi = next(_nomor)
     r = p_vi.add_run(f"{idx_rom_vi}. Semua ketentuan dalam KONTRAK dan Lampiran-lampiran yang tidak diubah dengan {amendment_level} dinyatakan tetap berlaku dan mengikat PARA PIHAK.")
     r.font.name = "Arial"
     r.font.size = Pt(9.5)
@@ -1214,7 +1334,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     p_vii.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p_vii.paragraph_format.left_indent = Inches(0.4)
     p_vii.paragraph_format.space_after = Pt(6)
-    idx_rom_vii = "VII" if tambahan_pekerjaan else "VI"
+    idx_rom_vii = next(_nomor)
     r = p_vii.add_run(f"{idx_rom_vii}. {amendment_level} ini merupakan satu kesatuan yang tidak terpisahkan dari KONTRAK dan AMENDEMEN dan berlaku sejak {tanggal_berlaku}.")
     r.font.name = "Arial"
     r.font.size = Pt(9.5)
@@ -1224,7 +1344,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     p_viii.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p_viii.paragraph_format.left_indent = Inches(0.4)
     p_viii.paragraph_format.space_after = Pt(6)
-    idx_rom_viii = "VIII" if tambahan_pekerjaan else "VII"
+    idx_rom_viii = next(_nomor)
     r = p_viii.add_run(f"{idx_rom_viii}. PARA PIHAK telah menyepakati bahwa {amendment_level} ini ditandatangani melalui secara elektronik sesuai dengan ketentuan perundang-undangan yang berlaku, dan PARA PIHAK menyatakan dan menjamin bahwa penandatanganan secara elektronik oleh masing-masing PIHAK adalah sah dan dapat diverifikasi keabsahannya melalui PORTAL AUTENTIFIKASI.")
     r.font.name = "Arial"
     r.font.size = Pt(9.5)
@@ -1235,7 +1355,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     p_ix.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p_ix.paragraph_format.left_indent = Inches(0.4)
     p_ix.paragraph_format.space_after = Pt(6)
-    idx_rom_ix = "IX" if tambahan_pekerjaan else "VIII"
+    idx_rom_ix = next(_nomor)
     r = p_ix.add_run(f"{idx_rom_ix}. TANGGAL {amendment_level} adalah tanggal, bulan, dan tahun ditandatanganinya {amendment_level} ini oleh penandatangan terakhir, sebagaimana dapat diverifikasi melalui rekam jejak audit pada PORTAL AUTENTIFIKASI.")
     r.font.name = "Arial"
     r.font.size = Pt(9.5)
@@ -1246,7 +1366,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     p_x.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p_x.paragraph_format.left_indent = Inches(0.4)
     p_x.paragraph_format.space_after = Pt(12)
-    idx_rom_x = "X" if tambahan_pekerjaan else "IX"
+    idx_rom_x = next(_nomor)
     r = p_x.add_run(f"{idx_rom_x}.  PORTAL AUTENTIFIKASI adalah situs web penyelenggara sertifikasi elektronik indonesia pada tautan berikut {portal_link}.")
     r.font.name = "Arial"
     r.font.size = Pt(9.5)
@@ -1316,10 +1436,23 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     r.font.size = Pt(9.5)
 
     # 9. Lampiran-Lampiran Resmi Amendemen (Lampiran B-I, C-I, D-II, G-II & Divider Page)
-    _render_lampiran_b(doc, params, amendment_level, project_name)
-    _render_lampiran_c(doc, params, amendment_level, project_name)
-    _render_lampiran_d(doc, params, amendment_level, project_name)
-    _render_lampiran_g(doc, params, amendment_level, project_name)
+    if not jenis:
+        _render_lampiran_b(doc, params, amendment_level, project_name)
+        _render_lampiran_c(doc, params, amendment_level, project_name)
+        _render_lampiran_d(doc, params, amendment_level, project_name)
+        _render_lampiran_g(doc, params, amendment_level, project_name)
+    else:
+        if "B" in lamp:
+            _render_lampiran_b(doc, params, amendment_level, project_name, lamp["B"])
+        if "nilai" in jenis:
+            _render_lampiran_c(doc, params, amendment_level, project_name, lamp["C"])
+            if "waktu" in jenis:
+                _render_pasal_7_9(doc, params, amendment_level, lamp["D"])
+        elif "waktu" in jenis:
+            _render_lampiran_c_waktu(doc, params, amendment_level, lamp["C"], lamp["D"])
+        if "waktu" in jenis:
+            _render_lampiran_d(doc, params, amendment_level, project_name, lamp["D"])
+        _render_lampiran_g(doc, params, amendment_level, project_name, lamp["G"])
     _render_lampiran_divider(doc)
 
     # Save to buffer
@@ -1328,10 +1461,84 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     return bio.getvalue()
 
 
+_ROMAWI = (("XXX", 30), ("XX", 20), ("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1))
+_ORDINAL = {"pertama": 1, "kedua": 2, "ketiga": 3, "keempat": 4, "kelima": 5,
+            "keenam": 6, "ketujuh": 7, "kedelapan": 8, "kesembilan": 9, "kesepuluh": 10}
+_JENIS_VALID = ("waktu", "nilai", "lingkup")
+_PLACEHOLDER_TINGKAT = "[tingkat]"
+
+
+def _romawi(n: int) -> str:
+    """1..30 -> 'I'..'XXX' (perilaku sama kontrak-02 §5.9)."""
+    if not isinstance(n, int) or n < 1 or n > 30:
+        raise ValueError("tingkat harus 1..30")
+    out = ""
+    for sym, val in _ROMAWI:
+        while n >= val:
+            out += sym
+            n -= val
+    return out
+
+
+def _tingkat(label: Any) -> int | None:
+    """'Amendemen II' / 'Amandemen Kedua' / 'AMD 2' -> 2; tidak dikenali -> None."""
+    teks = str(label or "").strip()
+    if not teks:
+        return None
+    m = re.search(r"\b(?:amend?demen|amandemen|amd)\b\s*(?:ke-)?\s*([A-Za-z0-9]+)", teks, re.I)
+    if not m:
+        return None
+    kata = m.group(1)
+    if kata.isdigit():
+        n = int(kata)
+    elif kata.lower() in _ORDINAL:
+        n = _ORDINAL[kata.lower()]
+    elif re.fullmatch(r"[IVXivx]+", kata):
+        n = 0
+        kata = kata.upper()
+        for sym, val in (("XXX", 30), ("XX", 20), ("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1)):
+            while kata.startswith(sym):
+                n += val
+                kata = kata[len(sym):]
+        if kata:
+            return None
+    else:
+        return None
+    return n if 1 <= n <= 30 else None
+
+
+def _jenis_valid(params: Dict[str, Any]) -> list[str]:
+    jenis = params.get("jenis_amandemen") or []
+    if isinstance(jenis, str):
+        jenis = [jenis]
+    return [j for j in _JENIS_VALID if j in {str(x).strip().lower() for x in jenis}]
+
+
+def _huruf_awal(params: Dict[str, Any]) -> str:
+    h = str(params.get("huruf_awal_dasar") or "").strip().lower()
+    return h if re.fullmatch(r"[a-z]", h) else "a"
+
+
+def _sufiks(params: Dict[str, Any]) -> str:
+    n = _tingkat(params.get("amendment_level"))
+    return _romawi(n) if n else _PLACEHOLDER_TINGKAT
+
+
 def lampiran_untuk(params: Dict[str, Any]) -> list[str]:
-    """Nama lampiran yang dibuat, urut B, C, D, G (kontrak-02 §5.11). STUB P0, diimplementasikan Paket B.
+    """Nama lampiran yang dibuat, urut B, C, D, G (kontrak-02 §5.11).
 
     jenis_amandemen kosong -> perilaku lama ["B-I", "C-I", "D-II", "G-II"]. Selain itu sufiks = romawi(tingkat)
     untuk semua lampiran: waktu -> C, D, G; nilai -> C, G; lingkup -> B, G (gabungan bila lebih dari satu jenis).
     """
-    raise NotImplementedError
+    jenis = _jenis_valid(params)
+    if not jenis:
+        return ["B-I", "C-I", "D-II", "G-II"]
+    sfx = _sufiks(params)
+    huruf = ["G"]
+    if "lingkup" in jenis:
+        huruf.append("B")
+    if "waktu" in jenis or "nilai" in jenis:
+        huruf.append("C")
+    if "waktu" in jenis:
+        huruf.append("D")
+    return [f"{h}-{sfx}" for h in sorted(huruf)]

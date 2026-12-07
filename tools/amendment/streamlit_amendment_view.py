@@ -15,6 +15,17 @@ from .builder import build_amendment_docx, format_rupiah_lengkap
 from .extractor import extract_context_from_contract
 
 
+def _as_int(value: Any, default: int = 0) -> int:
+    """Angka dari hasil ekstraksi; kosong/None (kontrak non-IKN) -> default, bukan crash."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+_LEVEL_OPTIONS = ["Amendemen I", "Amendemen II", "Amendemen III", "Amendemen IV"]
+
+
 def _render_amendment_page_preview(docx_bytes: bytes, filename: str, key_prefix: str = "amend_gen"):
     digest = preview_key(docx_bytes)
     state_key = f"{key_prefix}-render-{digest}"
@@ -130,7 +141,8 @@ def render_amendment_generator_page() -> None:
             project_name = st.text_area("Nama Pekerjaan / Proyek", value=extracted["project_name"], height=80, key="amend_inp_proj_name")
             contract_ref = st.text_input("Referensi Nomor Kontrak Induk", value=extracted["contract_ref"], key="amend_inp_ref")
             contract_date = st.text_input("Tanggal Kontrak Induk", value=extracted["contract_date"], key="amend_inp_cdate")
-            amendment_level = st.selectbox("Tingkat Amendemen", ["Amendemen I", "Amendemen II", "Amendemen III", "Amendemen IV"], index=1, key="amend_inp_lvl")
+            level_awal = extracted.get("amendment_level")
+            amendment_level = st.selectbox("Tingkat Amendemen", _LEVEL_OPTIONS, index=_LEVEL_OPTIONS.index(level_awal) if level_awal in _LEVEL_OPTIONS else 0, key="amend_inp_lvl")
             tanggal_amendemen = st.text_input("Tanggal Amendemen Ditandatangani", value=extracted["tanggal_amendemen"], key="amend_inp_tgl_amend")
 
         with c2:
@@ -145,27 +157,27 @@ def render_amendment_generator_page() -> None:
         st.markdown("**Nilai & Waktu Pekerjaan Baru**")
         c_fin1, c_fin2 = st.columns(2)
         with c_fin1:
-            nilai_baru = st.number_input("Nilai Pekerjaan Baru (Rp)", value=int(extracted["nilai_pekerjaan_baru"]), step=1000000, key="amend_inp_nilai")
+            nilai_baru = st.number_input("Nilai Pekerjaan Baru (Rp)", value=_as_int(extracted["nilai_pekerjaan_baru"]), step=1000000, key="amend_inp_nilai")
             str_rp, str_terb = format_rupiah_lengkap(nilai_baru)
             st.caption(f"Format: **{str_rp}** {str_terb}")
             tanggal_sp3mk = st.text_input("Tanggal SP3MK", value=extracted["tanggal_sp3mk"], key="amend_inp_sp3mk_date")
         with c_fin2:
             nomor_sp3mk = st.text_input("Nomor SP3MK", value=extracted["nomor_sp3mk"], key="amend_inp_sp3mk_no")
-            durasi_mpp = st.number_input("Durasi Masa Pemeliharaan (Bulan)", value=int(extracted["durasi_bulan_pemeliharaan"]), min_value=1, max_value=36, key="amend_inp_mpp")
+            durasi_mpp = st.number_input("Durasi Masa Pemeliharaan (Bulan)", value=_as_int(extracted["durasi_bulan_pemeliharaan"]), min_value=0, max_value=36, key="amend_inp_mpp")
             tanggal_berlaku = st.text_input("Tanggal Mulai Berlaku Amendemen", value=extracted["tanggal_berlaku_amendemen"], key="amend_inp_tgl_berlaku")
 
         st.divider()
         st.markdown("**Jadwal Pelaksanaan & Lampiran (Lampiran D-II)**")
         c_time1, c_time2, c_time3 = st.columns(3)
         with c_time1:
-            mpp_hari = st.number_input("Masa Penyelesaian Pekerjaan (MPP) Hari", value=int(extracted.get("mpp_hari", 839)), step=1, key="amend_inp_mpp_hari")
-            mpl_hari = st.number_input("Masa Penyelesaian Lingkup (MPL) Hari", value=int(extracted.get("mpl_hari", 749)), step=1, key="amend_inp_mpl_hari")
+            mpp_hari = st.number_input("Masa Penyelesaian Pekerjaan (MPP) Hari", value=_as_int(extracted.get("mpp_hari")), step=1, key="amend_inp_mpp_hari")
+            mpl_hari = st.number_input("Masa Penyelesaian Lingkup (MPL) Hari", value=_as_int(extracted.get("mpl_hari")), step=1, key="amend_inp_mpl_hari")
         with c_time2:
-            mpa_hari = st.number_input("Masa Penyelesaian Adm (MPA) Hari", value=int(extracted.get("mpa_hari", 90)), step=1, key="amend_inp_mpa_hari")
-            mpl_tanggal = st.text_input("Target Selesai MPL", value=extracted.get("mpl_tanggal", "01 April 2026"), key="amend_inp_mpl_tgl")
+            mpa_hari = st.number_input("Masa Penyelesaian Adm (MPA) Hari", value=_as_int(extracted.get("mpa_hari")), step=1, key="amend_inp_mpa_hari")
+            mpl_tanggal = st.text_input("Target Selesai MPL", value=extracted.get("mpl_tanggal") or "", key="amend_inp_mpl_tgl")
         with c_time3:
-            mpa_tanggal = st.text_input("Target Selesai MPA", value=extracted.get("mpa_tanggal", "30 Juni 2026"), key="amend_inp_mpa_tgl")
-            tanggal_akhir_kontrak = st.text_input("Tanggal Berakhir Kontrak", value=extracted.get("tanggal_akhir_kontrak", "25 Juni 2027"), key="amend_inp_tgl_akhir_kontrak")
+            mpa_tanggal = st.text_input("Target Selesai MPA", value=extracted.get("mpa_tanggal") or "", key="amend_inp_mpa_tgl")
+            tanggal_akhir_kontrak = st.text_input("Tanggal Berakhir Kontrak", value=extracted.get("tanggal_akhir_kontrak") or "", key="amend_inp_tgl_akhir_kontrak")
 
         st.divider()
         st.markdown("**Klausul Perubahan & Dokumen Acuan**")
