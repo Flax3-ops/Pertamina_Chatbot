@@ -22,6 +22,7 @@ _TGL_RE = rf"(\d{{1,2}})\s+({_BULAN_RE})\s+(\d{{4}})"
 _POLA_KOTA = re.compile(rf"[A-Za-z][A-Za-z.\- ]{{1,40}},\s*{_TGL_RE}", re.I)
 _POLA_TANGGAL = re.compile(rf"\btanggal\s+{_TGL_RE}", re.I)
 _POLA_TGL_BEBAS = re.compile(_TGL_RE, re.I)
+_POLA_LABEL = re.compile(rf"\b(?:hari\s*/\s*)?tanggal\s*[:\-]\s*(?:[A-Za-z]+\s*[,/]?\s*)?{_TGL_RE}", re.I)
 _POLA_ISO = re.compile(r"^\s*(\d{4})-(\d{2})-(\d{2})\s*$")
 
 
@@ -51,8 +52,13 @@ def format_tanggal_id(d: date) -> str:
 
 
 def tanggal_dokumen(teks: str) -> date | None:
-    """Tanggal pertama di 1500 karakter awal berpola '<Kota>, dd Bulan yyyy' atau 'tanggal dd Bulan yyyy'."""
+    """Label Hari/Tanggal atau Tanggal di kepala dokumen diutamakan; lalu tanggal pertama di 1500 karakter awal berpola '<Kota>, dd Bulan yyyy' atau 'tanggal dd Bulan yyyy'."""
     awal = (teks or "")[:1500]
+    lab = _POLA_LABEL.search(awal)
+    if lab:
+        tgl = _buat_tanggal(lab.group(1), _BULAN[lab.group(2).lower()], lab.group(3))
+        if tgl:
+            return tgl
     kandidat = []
     for pola in (_POLA_KOTA, _POLA_TANGGAL):
         for m in pola.finditer(awal):

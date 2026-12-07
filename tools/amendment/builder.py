@@ -143,9 +143,9 @@ def _render_pasal_7_9(doc: Document, params: Dict[str, Any], amendment_level: st
     p.paragraph_format.space_after = Pt(6)
     p.paragraph_format.line_spacing = 1.15
     r = p.add_run(
-        "7.9 Jaminan Pelaksanaan berlaku sejak diterbitkan sampai dengan sekurang-kurangnya sebesar "
-        f"MASA PENYELESAIAN PEKERJAAN (MPP) sebagaimana diuraikan dalam Lampiran {label_d} {amendment_level} "
-        f"ditambah {hari} ({angka_ke_terbilang(hari)}) HARI KALENDER."
+        "7.9 Masa berlaku JAMINAN PELAKSANAAN adalah selama MASA PENYELESAIAN PEKERJAAN sesuai yang "
+        f"ditetapkan pada LAMPIRAN {label_d} {amendment_level} ini ditambah sekurang-kurangnya "
+        f"{hari} ({angka_ke_terbilang(hari)}) HARI KALENDER."
     )
     r.font.name = "Arial"
     r.font.size = Pt(9.5)
@@ -633,7 +633,10 @@ def _render_lampiran_d(doc: Document, params: Dict[str, Any], amendment_level: s
     p_intro = doc.add_paragraph()
     p_intro.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p_intro.paragraph_format.space_after = Pt(8)
-    r_intro = p_intro.add_run("Mengubah dan Menambah ketentuan dalam Lampiran D Pasal 3, Pasal 5, dan Pasal 6 Lampiran D KONTRAK menjadi sebagai berikut:")
+    r_intro = p_intro.add_run(
+        "Mengubah ketentuan dalam Pasal 3, Pasal 5 dan Pasal 6 Lampiran D KONTRAK menjadi sebagai berikut:"
+        if _jenis_valid(params) else
+        "Mengubah dan Menambah ketentuan dalam Lampiran D Pasal 3, Pasal 5, dan Pasal 6 Lampiran D KONTRAK menjadi sebagai berikut:")
     r_intro.font.name = "Arial"
     r_intro.font.size = Pt(9.5)
 
@@ -743,7 +746,7 @@ def _render_lampiran_g(doc: Document, params: Dict[str, Any], amendment_level: s
     p_intro.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p_intro.paragraph_format.space_after = Pt(8)
     r_intro = p_intro.add_run(
-        "Menambah ketentuan Pasal 9 Lampiran G KONTRAK menjadi sebagai berikut:" if _jenis_valid(params)
+        "Menambah ketentuan dalam Pasal 9 Lampiran G KONTRAK menjadi sebagai berikut:" if _jenis_valid(params)
         else "Menambah ketentuan Pasal 9 Lampiran G KONTRAK dan Lampiran G-I AMENDEMEN menjadi sebagai berikut:"
     )
     r_intro.font.name = "Arial"
@@ -755,6 +758,13 @@ def _render_lampiran_g(doc: Document, params: Dict[str, Any], amendment_level: s
     r_doc_hdr.font.name = "Arial"
     r_doc_hdr.font.size = Pt(9.5)
     r_doc_hdr.bold = True
+
+    if _jenis_valid(params):
+        p_dasar = doc.add_paragraph()
+        p_dasar.paragraph_format.space_after = Pt(4)
+        r_dasar = p_dasar.add_run(f"Dasar pelaksanaan PEKERJAAN dalam {amendment_level} ini adalah:")
+        r_dasar.font.name = "Arial"
+        r_dasar.font.size = Pt(9.5)
 
     default_docs = [
         "s. [Dokumen pengadaan amandemen belum diisi]"

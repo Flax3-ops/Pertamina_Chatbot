@@ -15,7 +15,6 @@ KASUS = [
 ]
 
 
-@unittest.expectedFailure  # hapus saat merge W
 class HitungWaktuTest(unittest.TestCase):
     def test_kasus_sintetis(self):
         from tools.amendment.waktu import hitung_waktu

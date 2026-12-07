@@ -246,7 +246,6 @@ TENDER_TANPA_LLM = TENDER_TANPA_SUMBER | {"nomor_tender", "pejabat_berwenang", "
                                          "pejabat_procurement_nama", "pejabat_procurement_jabatan"}
 
 
-@unittest.expectedFailure  # hapus saat merge T
 class PaketTKontrakTest(unittest.TestCase):
     def test_specs(self):
         from tools.tender.autofill import TENDER_SPECS
@@ -277,7 +276,6 @@ AMANDEMEN_KEYS_WAJIB = {
     "tambahan_pekerjaan", "tanggal_amendemen"}
 
 
-@unittest.expectedFailure  # hapus saat merge W
 class PaketWKontrakTest(unittest.TestCase):
     def test_hitung_waktu_bentuk(self):
         from tools.amendment.waktu import hitung_waktu
@@ -307,7 +305,6 @@ class PaketWKontrakTest(unittest.TestCase):
         self.assertIsNone(hasil["peringatan"])
 
 
-@unittest.expectedFailure  # hapus saat merge B
 class PaketBKontrakTest(unittest.TestCase):
     def test_lampiran_untuk(self):
         from tools.amendment.builder import lampiran_untuk

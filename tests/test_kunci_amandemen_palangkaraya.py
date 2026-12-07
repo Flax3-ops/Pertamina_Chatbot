@@ -22,7 +22,6 @@ def _tersedia() -> bool:
 
 
 @unittest.skipUnless(_tersedia(), "PERTAMINA_SAMPLE_DIR/kunci amandemen tidak tersedia")
-@unittest.expectedFailure  # hapus saat merge W dan B
 class KunciAmandemenPalangkarayaTest(unittest.TestCase):
     _cache: dict = {}
 

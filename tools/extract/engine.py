@@ -3,6 +3,8 @@ from __future__ import annotations
 
 
 
+import re
+
 import config
 
 from . import llm, verify
@@ -30,6 +32,17 @@ def _kosong(nilai) -> bool:
     return nilai is None or nilai == "" or nilai == []
 
 
+def _longgar(x) -> str:
+    """Perbandingan longgar untuk teks: abaikan titik/koma/kapital/spasi ('Sr.' = 'Sr'). Hanya untuk banding."""
+    return " ".join(re.sub(r"[.,;]", " ", verify.normalisasi(x)).split())
+
+
+def _sama(tipe: str, a, b) -> bool:
+    if verify.sama(tipe, a, b):
+        return True
+    return tipe == "teks" and isinstance(a, str) and isinstance(b, str) and _longgar(a) == _longgar(b)
+
+
 def gabung_kandidat(spec: FieldSpec, kandidat: list[dict], dokumen: list[dict],
                     peringkat_peran: dict[str, int] | None = None) -> dict:
     """Kontrak §3.3."""
@@ -53,7 +66,7 @@ def gabung_kandidat(spec: FieldSpec, kandidat: list[dict], dokumen: list[dict],
 
     urut = sorted(daftar, key=kunci)
     terpilih = urut[0]
-    sama_ = [k for k in urut[1:] if verify.sama(spec.tipe, terpilih["value"], k["value"])]
+    sama_ = [k for k in urut[1:] if _sama(spec.tipe, terpilih["value"], k["value"])]
     beda = [k for k in urut[1:] if k not in sama_]
     status = STATUS_KONFLIK if beda else (STATUS_DIHITUNG if terpilih.get("metode") == "dihitung"
                                           else STATUS_DITEMUKAN)
