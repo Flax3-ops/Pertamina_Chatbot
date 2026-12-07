@@ -94,11 +94,8 @@ class MatchRequest(BaseModel):
 def match(payload: MatchRequest):
     """Kelas kecocokan judul dengan KB (kontrak-01 §6.1) + usulan paket (§5.3). Sinkron."""
     kb_match = match_kb(payload.judul)
-    try:
-        from tools.rks.usulan import usulan_paket
-        usulan = usulan_paket(payload.judul)
-    except NotImplementedError:  # TODO(merge C): hapus fallback
-        usulan = None
+    from tools.rks.usulan import usulan_paket
+    usulan = usulan_paket(payload.judul)
     return {"kb_match": kb_match, "usulan": usulan}
 
 

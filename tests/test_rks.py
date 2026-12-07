@@ -77,8 +77,8 @@ class RKSTest(unittest.TestCase):
         self.assertEqual("perlu_konfirmasi", result["status"])
         self.assertEqual("tidak_ada", result["kb_match"]["kelas"])
         self.assertIn("usulan", result)
-        if result["usulan"] is not None:  # TODO(merge C): selalu berisi 4 kunci
-            self.assertTrue({"jenis_pengadaan", "sub_jenis", "kualifikasi_csms", "golongan_usaha"} <= set(result["usulan"]))
+        self.assertIsNotNone(result["usulan"])
+        self.assertTrue({"jenis_pengadaan", "sub_jenis", "kualifikasi_csms", "golongan_usaha"} <= set(result["usulan"]))
         self.assertFalse(self.output.exists() and any(self.output.iterdir()))
         self.assertIsNone(latest_document("a" * 24, self.output))
 

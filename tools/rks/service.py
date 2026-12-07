@@ -64,11 +64,8 @@ def _general_template(query: str, output_dir: Path, render_preview: bool) -> dic
 
 def _perlu_konfirmasi(query: str, kb_match: dict) -> dict:
     """Payload kontrak-01 §6.2: tidak ada folder/artifact; penyusunan lewat halaman Penyusunan RKS."""
-    try:
-        from .usulan import usulan_paket
-        usulan = usulan_paket(query)
-    except NotImplementedError:  # TODO(merge C): hapus fallback
-        usulan = None
+    from .usulan import usulan_paket
+    usulan = usulan_paket(query)
     return {"status": "perlu_konfirmasi", "mode": "perlu konfirmasi", "request_query": query,
             "kb_match": kb_match, "usulan": usulan,
             "message": ("Belum ada RKS acuan yang sama persis di knowledge base. Konfirmasi kualifikasi CSMS "

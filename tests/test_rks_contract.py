@@ -125,7 +125,6 @@ class MatchKbSchemaTest(unittest.TestCase):
         llm.start()
         self.addCleanup(llm.stop)
 
-    @unittest.expectedFailure  # TODO(merge B): hapus
     def test_bentuk_hasil_match_kb(self):
         from tools.rks.kb_match import match_kb
         hit = match_kb("overhaul tangki", self.data)
@@ -164,7 +163,6 @@ class PerluKonfirmasiSchemaTest(unittest.TestCase):
         llm.start()
         self.addCleanup(llm.stop)
 
-    @unittest.expectedFailure  # TODO(merge B dan C): hapus
     def test_bentuk_payload_perlu_konfirmasi(self):
         from tools.rks.service import create_document
         result = create_document("sewa kendaraan operasional", data_dir=self.data,

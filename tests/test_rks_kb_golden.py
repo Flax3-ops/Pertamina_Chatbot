@@ -73,7 +73,6 @@ class KbGoldenTest(unittest.TestCase):
         llm.start()
         self.addCleanup(llm.stop)
 
-    @unittest.expectedFailure  # TODO(merge B): koordinator menghapus tanda ini
     def test_golden_g1_g20(self):
         from tools.rks.kb_match import match_kb
         for gid, judul, kelas, tingkat, nomor in GOLDEN:
@@ -96,14 +95,12 @@ class KbGoldenTest(unittest.TestCase):
                 if hasil["sumber"] is not None:
                     self.assertNotEqual(KB[7], hasil["sumber"]["filename"])
 
-    @unittest.expectedFailure  # TODO(merge B): koordinator menghapus tanda ini
     def test_g9_diturunkan_karena_tidak_dapat_disalin(self):
         from tools.rks.kb_match import match_kb
         hasil = match_kb("jasa angkutan BBM dengan kapal", self.data)
         self.assertEqual(("mirip_sebagian", 2, KB[6]), (hasil["kelas"], hasil["tingkat"], hasil["sumber"]["filename"]))
         self.assertEqual(ALASAN_TURUN, hasil["alasan"])
 
-    @unittest.expectedFailure  # TODO(merge B): koordinator menghapus tanda ini
     def test_g16_sumber_tanpa_teks_tercatat_ditolak(self):
         from tools.rks.kb_match import match_kb
         hasil = match_kb("jasa pengeboran sumur panas bumi", self.data)
@@ -111,7 +108,6 @@ class KbGoldenTest(unittest.TestCase):
         self.assertIsNone(hasil["sumber"])
         self.assertIn({"filename": KB[7], "alasan": "tanpa lapisan teks"}, hasil["ditolak"])
 
-    @unittest.expectedFailure  # TODO(merge B): koordinator menghapus tanda ini
     def test_judul_terbaca_g2_g17(self):
         from tools.rks.kb_match import match_kb
         g2 = match_kb("buatkan rks overhaul tangki 041T314", self.data)["judul_terbaca"]
