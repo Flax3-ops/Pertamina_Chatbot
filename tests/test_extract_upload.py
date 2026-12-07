@@ -42,7 +42,6 @@ class UnggahanKonstantaTest(unittest.TestCase):
         self.assertTrue(issubclass(upload.UnggahanDitolak, ValueError))
 
 
-@unittest.expectedFailure  # hapus saat merge A
 class UnggahanZipTest(unittest.TestCase):
     def test_zip_normal(self):
         sebelum = sisa_tmp()

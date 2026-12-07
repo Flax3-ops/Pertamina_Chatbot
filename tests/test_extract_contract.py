@@ -147,7 +147,6 @@ class SkorTest(unittest.TestCase):
 # Bentuk keluaran fungsi stub (expectedFailure sampai paket pemilik di-merge)
 # ---------------------------------------------------------------------------
 
-@unittest.expectedFailure  # hapus saat merge A
 class PaketAKontrakTest(unittest.TestCase):
     def test_read_pages_bentuk(self):
         from tools.extract.pages import read_pages
@@ -188,7 +187,6 @@ class PaketAKontrakTest(unittest.TestCase):
         self.assertFalse(hasil["llm"]["dipanggil"])
 
 
-@unittest.expectedFailure  # hapus saat merge A
 class LlmPolicyTest(unittest.TestCase):
     """Spec llm_boleh=False / sumber_mungkin=False tidak pernah dikirim ke LLM dan tidak pernah diisi dari jawabannya."""
 
