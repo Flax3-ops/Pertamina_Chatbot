@@ -29,8 +29,25 @@ def _continue_to_tender(artifact_id: str) -> None:
             st.session_state.pop(key, None)
 
 
+def render_perlu_konfirmasi(result: dict) -> None:
+    """Hasil create_document tanpa RKS acuan sama persis: tampilkan usulan, tanpa preview."""
+    st.info(result.get("message", "Belum ada RKS acuan yang sama persis di knowledge base."))
+    match = result.get("kb_match") or {}
+    if match.get("sumber"):
+        st.caption(f"Contoh terdekat: {match['sumber'].get('judul') or match['sumber'].get('filename')}. {match.get('alasan', '')}")
+    usulan = result.get("usulan") or {}
+    for label, field in (("Jenis pengadaan", "jenis_pengadaan"), ("Sub-jenis", "sub_jenis"),
+                         ("Kualifikasi CSMS", "kualifikasi_csms"), ("Golongan usaha", "golongan_usaha")):
+        if usulan.get(field):
+            alasan = (usulan.get("alasan") or {}).get(field, "")
+            st.write(f"**{label}:** {usulan[field]}" + (f" — {alasan}" if alasan else ""))
+
+
 def render_result(result: dict, key: str = "rks", compact: bool = False):
     status = result.get("status", "gagal")
+    if status == "perlu_konfirmasi":
+        render_perlu_konfirmasi(result)
+        return
     if status == "gagal":
         st.error(result.get("message", "Pembuatan RKS gagal."))
         return
@@ -154,6 +171,8 @@ def render_tool_result(content, key: str):
         result = json.loads(content) if isinstance(content, str) else content
         if isinstance(result, dict) and result.get("artifact_id"):
             render_result(get_document(result["artifact_id"]), key)
+        elif isinstance(result, dict) and result.get("status") == "perlu_konfirmasi":
+            render_perlu_konfirmasi(result)
         elif isinstance(result, dict) and result.get("status") == "pilih sumber":
             st.info(result["message"])
             for candidate in result.get("candidates", []):
