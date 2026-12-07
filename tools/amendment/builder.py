@@ -1326,3 +1326,12 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     bio = io.BytesIO()
     doc.save(bio)
     return bio.getvalue()
+
+
+def lampiran_untuk(params: Dict[str, Any]) -> list[str]:
+    """Nama lampiran yang dibuat, urut B, C, D, G (kontrak-02 §5.11). STUB P0, diimplementasikan Paket B.
+
+    jenis_amandemen kosong -> perilaku lama ["B-I", "C-I", "D-II", "G-II"]. Selain itu sufiks = romawi(tingkat)
+    untuk semua lampiran: waktu -> C, D, G; nilai -> C, G; lingkup -> B, G (gabungan bila lebih dari satu jenis).
+    """
+    raise NotImplementedError
