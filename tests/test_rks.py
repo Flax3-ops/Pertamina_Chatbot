@@ -71,15 +71,15 @@ class RKSTest(unittest.TestCase):
         self.assertEqual(result["source"]["filename"], result["section_provenance"][0]["filename"])
         self.assertGreaterEqual(result["section_provenance"][0]["page"], 1)
 
-    def test_no_relevant_source_creates_only_general_placeholders(self):
+    def test_no_relevant_source_returns_perlu_konfirmasi_without_artifact(self):
         self.pdf()
         result = create_document("rks jasa katering", data_dir=self.data, output_dir=self.output, render_preview=False)
-        self.assertEqual("template umum", result["mode"])
-        self.assertIsNone(result["source"])
-        body = "\n".join(p.text for p in Document(artifact_file(result["artifact_id"], "docx", self.output)).paragraphs)
-        self.assertIn("BELUM ADA SUMBER", body)
-        self.assertIn("[BOQ belum tersedia", body)
-        self.assertNotIn("OVERHAUL TANGKI 001", body)
+        self.assertEqual("perlu_konfirmasi", result["status"])
+        self.assertEqual("tidak_ada", result["kb_match"]["kelas"])
+        self.assertIn("usulan", result)
+        if result["usulan"] is not None:  # TODO(merge C): selalu berisi 4 kunci
+            self.assertTrue({"jenis_pengadaan", "sub_jenis", "kualifikasi_csms", "golongan_usaha"} <= set(result["usulan"]))
+        self.assertFalse(self.output.exists() and any(self.output.iterdir()))
         self.assertIsNone(latest_document("a" * 24, self.output))
 
     def test_page_retrieval_hybrid_metadata_threshold_and_empty(self):
