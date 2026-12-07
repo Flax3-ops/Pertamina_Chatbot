@@ -201,3 +201,15 @@ class AmendmentArchive:
             "status": row[8],
             "created_at": row[9].isoformat(),
         }
+
+    def hitung_per_kontrak(self, contract_draft_id: str) -> int:
+        """Jumlah amandemen tersimpan untuk satu kontrak induk (kontrak-02 §7.3, nilai A)."""
+        if not contract_draft_id:
+            return 0
+        with self._connect() as conn:
+            initialize_amendment_archive(conn)
+            row = conn.execute("""
+                SELECT count(*) FROM amendment_drafts
+                WHERE contract_draft_id = %s AND owner_token = %s
+            """, (contract_draft_id, self.owner_token)).fetchone()
+        return int(row[0]) if row else 0
