@@ -140,6 +140,7 @@ export const amendmentService = {
   generate: (payload) => api.post('/amendment/generate', payload).then(r => r.data),
   downloadUrl: (filename) => apiUrl(`/api/amendment/download/${encodeURIComponent(filename)}`),
   listHistory: () => api.get('/amendment/list').then(r => r.data),
+  hitungWaktu: (payload) => api.post('/amendment/hitung-waktu', payload).then(r => r.data),
 }
 
 // ── Health ───────────────────────────────────────────────────────────────────
@@ -314,6 +315,12 @@ export const jobService = {
 
   generateRks: (payload, opts) => runJob(
     () => api.post('/rks/generate/jobs', payload).then(r => r.data), opts),
+
+  /** Isi otomatis amandemen (kontrak-02 §9.2). formData: contract_id atau contract_file, files (banyak), use_llm. */
+  amendmentAutofill: (formData, opts) => runJob(
+    () => api.post('/amendment/autofill/jobs', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }).then(r => r.data), opts),
 }
 
 // ── RKS: penyusunan per bab dan revisi lewat chat (Gelombang 3b) ──────────────
