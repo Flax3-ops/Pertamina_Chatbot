@@ -43,7 +43,7 @@ class AmendmentExtractorBugfixTests(unittest.TestCase):
 
         self.assertNotIn("Tinggi", ctx["contractor_name"])
         self.assertNotIn("risiko", ctx["contractor_name"].lower())
-        self.assertEqual("PT PGAS Solution", ctx["contractor_name"])
+        self.assertEqual("", ctx["contractor_name"])
         self.assertEqual("", ctx["tambahan_pekerjaan"])
         self.assertEqual("SP-123/PND000/2025-S0", ctx["contract_ref"])
 

@@ -10,7 +10,7 @@ from tools.amendment.extractor import extract_context_from_contract
 class AmendmentBuilderTestCase(unittest.TestCase):
     def setUp(self):
         self.mock_contract = {
-            "id": "contr-test-ikn-001",
+            "id": "template_ikn",
             "project_name": "Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara",
             "contract_ref": "SP-068/PND900000/2024-S0",
         }
