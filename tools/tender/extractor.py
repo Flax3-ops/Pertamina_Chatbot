@@ -286,7 +286,8 @@ def _summarize_dp3(combined_dp3_text: str, processed_files: List[Dict[str, Any]]
         from langchain_openrouter import ChatOpenRouter
         from langchain_core.messages import SystemMessage
 
-        llm = ChatOpenRouter(model="qwen/qwen3.7-flash", temperature=0)
+        import config
+        llm = ChatOpenRouter(model=config.EXTRACT_LLM_MODEL, temperature=0)
         system_prompt = (
             "Kamu adalah Legal & Procurement Specialist PT Pertamina Patra Niaga.\n"
             "Berikut adalah kumpulan Dokumen Pendukung Pemilihan Pengadaan (DP3) pelengkap RKS dan BOQ.\n"
@@ -333,7 +334,7 @@ def extract_dp3_info(files: List[Tuple[str, bytes]]) -> Dict[str, Any]:
 
     empty = {"files_processed": [], "files_skipped": [], "dp3_summary": "", "dp3_file_summaries": [],
              "dp3_documents": [], "dp3_fields": {}, "rks_info": None, "boq_info": None,
-             "dp3_summary_source": None, "dp3_lingkup": None}
+             "dp3_summary_source": None, "dp3_lingkup": None, "dp3_docs": []}
     if not files:
         return empty
 
@@ -443,6 +444,17 @@ def extract_dp3_info(files: List[Tuple[str, bytes]]) -> Dict[str, Any]:
         if boq_info:
             break
 
+    # Dokumen terbaca per halaman (kontrak §5.3) untuk autofill_tender; kegagalan satu berkas tidak fatal.
+    dp3_docs: List[Dict[str, Any]] = []
+    from tools.extract.pages import read_pages
+    for doc in readable:
+        try:
+            paged = read_pages(doc["filename"], doc["raw"])
+        except Exception:
+            continue
+        paged["peran"] = doc["role"]
+        dp3_docs.append(paged)
+
     file_summaries = [{"filename": pf["filename"], "size_kb": pf["size_kb"], "snippet": pf["snippet"]}
                       for pf in processed_files]
     return {
@@ -455,5 +467,6 @@ def extract_dp3_info(files: List[Tuple[str, bytes]]) -> Dict[str, Any]:
         "rks_info": rks_info,
         "boq_info": boq_info,
         "dp3_summary_source": summary_source,
+        "dp3_docs": dp3_docs,
         "dp3_lingkup": ({k: v for k, v in dp3_lingkup.items() if k != "_rank"} if dp3_lingkup else None),
     }

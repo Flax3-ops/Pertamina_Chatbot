@@ -40,6 +40,11 @@ QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 LLM_MODEL_NAME = os.getenv("LLM_MODEL_NAME", "qwen/qwen3.7-flash")
 
+# Ekstraksi field Tender/Amandemen (swarm-02, kontrak-02 §5.1)
+EXTRACT_LLM_MODEL = os.getenv("EXTRACT_LLM_MODEL", "").strip() or LLM_MODEL_NAME
+EXTRACT_LLM_ENABLED = os.getenv("EXTRACT_LLM_ENABLED", "true").lower() in {"1", "true", "yes"}
+EXTRACT_LLM_MAX_CHARS = int(os.getenv("EXTRACT_LLM_MAX_CHARS", "60000"))
+
 # ========================
 # Qdrant Collections
 # ========================

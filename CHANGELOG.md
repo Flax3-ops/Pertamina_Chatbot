@@ -4,6 +4,29 @@ Seluruh perubahan penting pada proyek **Pertamina_Chatbot** (branch `perbaikan-p
 
 ---
 
+## [2026-12-07] — Isi Otomatis Form Tender/Kontrak dan Amandemen dari Dokumen (swarm-02 tahap 1)
+
+**Referensi Branch:** `feat/ekstraksi-02` (basis `b504886`; belum di-push dan belum di-deploy)
+
+### Ditambahkan (`Added`)
+- **Inti Ekstraktor:** Paket [tools/extract](tools/extract) (`pages`, `verify`, `llm`, `engine`, `schema`, `skor`) membaca PDF/DOCX/XLSX per halaman, memverifikasi setiap kutipan terhadap teks sumber, menggabungkan kandidat (dokumen bertanda tangan dan terbaru diutamakan), lalu mengisi celah dengan LLM yang kutipannya diverifikasi ulang. Pejabat/perwakilan tidak pernah diambil dari LLM. Unggahan ZIP diperiksa aman.
+- **Tender/Kontrak:** [tools/tender/autofill.py](tools/tender/autofill.py) dan endpoint di [api/main.py](api/main.py) mengisi form dari paket dokumen (nama pengadaan, nilai, TKDN, jangka waktu, nomor tender, pejabat, dan lainnya) dengan status per field. [TenderPage.jsx](Frontend/frontend/src/pages/TenderPage.jsx) menampilkan badge status/sumber.
+- **Amandemen:** [tools/amendment/autofill.py](tools/amendment/autofill.py), [waktu.py](tools/amendment/waktu.py) (rumus MPP/MPL/MPA/akhir kontrak), dan [api/amendment.py](api/amendment.py) mendeteksi jenis dan tingkat amandemen serta mengisi form dari Nota Dinas dan kontrak induk. [AmandemenPage.jsx](Frontend/frontend/src/pages/AmandemenPage.jsx) diperluas dengan badge, pengisian otomatis, dan jenis amandemen.
+- **Builder Amandemen per Jenis:** [builder.py](tools/amendment/builder.py) menyusun lampiran sesuai jenis (waktu, nilai, lingkup). Rumusan Lampiran C pasal 7.9, pengantar Lampiran D, dan pengantar Lampiran G untuk jenis waktu diselaraskan dengan contoh klien. `jenis_amandemen` kosong dan template IKN tidak berubah. Amandemen bernilai diberi label draf T-01 (belum tervalidasi).
+- **Skrip Evaluasi:** [eval_ekstraksi.py](scripts/eval_ekstraksi.py) mengukur akurasi terhadap kunci jawaban (keluaran di luar repo).
+
+### Diperbaiki (`Fixed`)
+- `tanggal_dokumen` mengutamakan label "Hari/Tanggal"/"Tanggal" di kepala dokumen, bukan tanggal rujukan di isi (memengaruhi urutan dokumen terbaru).
+- Perbedaan tulisan saja pada teks (titik, koma, kapital, spasi; mis. "Sr." vs "Sr") tidak lagi dihitung konflik; nilai tampilan tidak diubah.
+
+### Verifikasi & Status Proyek Saat Ini
+- **Akurasi:** Tender Banjarmasin 12/12 field bersumber dan 8/8 tanpa sumber benar; Amandemen Palangkaraya 24/24 dan 6/6, baik tanpa maupun dengan LLM; 0 kutipan LLM gagal verifikasi; 0 pejabat dari LLM.
+- **Test:** 394 test backend OK (0 skip, 0 expectedFailure, 0 unexpected success); build frontend bersih; lint 18 masalah (sama dengan baseline).
+- **Batasan:** OCR untuk PDF scan ditunda; amandemen bernilai berlabel T-01; golongan usaha Banjarmasin masih "belum pasti".
+- **Status:** Belum di-deploy; menunggu konfirmasi pemilik.
+
+---
+
 ## [2026-12-07] — RKS di Luar Knowledge Base (Pencocokan KB Deterministik, Usul–Konfirmasi, Penjaga Kebocoran)
 
 **Referensi Branch:** `feat/rks-non-kb` (swarm-01, basis `b6420b6`; belum di-merge ke `perbaikan-pertashop` dan belum di-deploy)

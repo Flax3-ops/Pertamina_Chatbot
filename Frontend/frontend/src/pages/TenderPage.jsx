@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { jobService, tenderPackageService, resumeJob, isAbortError, getErrorMessage } from '../services/api'
 import { JobProgress, JobError } from '../components/JobStatus'
+import FieldStatusBadge from '../components/FieldStatusBadge'
 import {
   useSessionState,
   useJobAbort,
@@ -42,31 +43,30 @@ const EMPTY_INFO = { judul: '', csms: '', golongan: '' }
 const NO_LIST = []
 const NO_OBJ = {}
 
-function FieldGroup({ label, children, hint, status, className = '' }) {
-  // status: entri field_status dari extract-context (tidak ditemukan / dihitung / ditemukan + sumber)
-  const missing = status?.status === 'tidak ditemukan'
-  const computed = status?.status === 'dihitung'
+const MAKS_BERKAS = 10
+const MAKS_BYTES = 20 * 1024 * 1024
+// Field yang tidak ada di dokumen (K§6): setelah ekstraksi selalu "Perlu diisi".
+const SELALU_KOSONG = ['tanggal', 'prebid_tanggal', 'prebid_waktu', 'prebid_tempat', 'pemasukan_mulai', 'pemasukan_selesai']
+const DEFAULT_FORM_VALUE = { tkdn_minimal: '0' }
+
+// Pemeriksaan sisi klien sebelum unggah (K§10.2); ZIP dihitung 1 berkas, isinya diperiksa server.
+function cekUnggahan(files) {
+  if (files.length > MAKS_BERKAS) {
+    return `Terlalu banyak berkas: ${files.length}. Maksimal ${MAKS_BERKAS} berkas per unggahan (arsip ZIP dihitung 1 berkas).`
+  }
+  const besar = files.find((f) => f.size > MAKS_BYTES)
+  if (besar) return `Berkas "${besar.name}" melebihi batas ${MAKS_BYTES / 1024 / 1024} MB.`
+  return null
+}
+
+function FieldGroup({ label, children, hint, status, fieldKey = '', className = '' }) {
+  // status: entri field_status dari extract-context (hasil kontrak §3.2); badge dirender FieldStatusBadge
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
       <label className="text-sm font-semibold text-slate-700 dark:text-slate-200">{label}</label>
       {children}
       {hint && <span className="text-xs text-slate-500 dark:text-slate-400">{hint}</span>}
-      {missing && (
-        <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
-          Tidak ditemukan di dokumen, mohon isi manual.
-        </span>
-      )}
-      {computed && (
-        <span className="text-xs font-medium text-blue-600 dark:text-sky-400">
-          Dihitung otomatis dari {status.source?.filename}; mohon periksa.
-        </span>
-      )}
-      {status?.status === 'ditemukan' && status.source?.filename && (
-        <span className="text-xs text-slate-500 dark:text-slate-400">
-          Sumber: {status.source.filename}
-          {status.source.location ? ` (${status.source.location})` : ''}
-        </span>
-      )}
+      <FieldStatusBadge status={status} fieldKey={fieldKey} />
     </div>
   )
 }
@@ -245,19 +245,39 @@ export default function TenderPage() {
     setContextHead(head)
     const combined = dp3Text.trim() ? `${head}\n\n--- DOKUMEN PENDUKUNG (DP3) ---\n${dp3Text.trim()}` : head
 
-    // Info yang divalidasi pengguna menang atas hasil ekstraksi; selebihnya terisi dari dokumen.
+    // Info yang divalidasi pengguna menang atas hasil ekstraksi. Nilai ekstraksi hanya mengisi field form
+    // yang masih kosong (ketikan pengguna tidak ditimpa, K§10.2). Nilai: key top-level, cadangan field_status.
+    const fs = data.field_status || NO_OBJ
+    const fromData = (key) => {
+      const v = data[key] ?? fs[key]?.value
+      return v === null || v === undefined || Array.isArray(v) || typeof v === 'object' ? '' : String(v)
+    }
+    const fillEmpty = (f, key) => {
+      const cur = f[key]
+      const kosong = cur == null || String(cur).trim() === '' || cur === DEFAULT_FORM_VALUE[key]
+      return kosong ? fromData(key) || cur : cur
+    }
     setForm((f) => ({
       ...f,
-      nama_pengadaan: info.judul.trim() || data.nama_pengadaan || f.nama_pengadaan,
-      resiko_csms: info.csms || data.resiko_csms || f.resiko_csms,
-      golongan_usaha: info.golongan || data.golongan_usaha || f.golongan_usaha,
-      jangka_waktu_hari: data.jangka_waktu_hari != null ? String(data.jangka_waktu_hari) : f.jangka_waktu_hari,
-      mpa_hari: data.mpa_hari != null ? String(data.mpa_hari) : f.mpa_hari,
-      prime_cost: data.prime_cost != null ? String(data.prime_cost) : f.prime_cost,
-      total_dengan_kr: data.total_dengan_kr != null ? String(data.total_dengan_kr) : f.total_dengan_kr,
-      tkdn_minimal: data.tkdn_minimal != null ? String(data.tkdn_minimal) : f.tkdn_minimal,
-      metode_pemenuhan: data.metode_pemenuhan || f.metode_pemenuhan,
-      jenis_kontrak: data.jenis_kontrak || f.jenis_kontrak,
+      nama_pengadaan: info.judul.trim() || fillEmpty(f, 'nama_pengadaan'),
+      resiko_csms: info.csms || fillEmpty(f, 'resiko_csms'),
+      golongan_usaha: info.golongan || fillEmpty(f, 'golongan_usaha'),
+      ...Object.fromEntries(
+        [
+          'nomor_tender',
+          'jangka_waktu_hari',
+          'mpa_hari',
+          'prime_cost',
+          'total_dengan_kr',
+          'tkdn_minimal',
+          'metode_pemenuhan',
+          'jenis_kontrak',
+          'pejabat_procurement_nama',
+          'pejabat_procurement_jabatan',
+          'pejabat_berwenang',
+          'pengawas_pekerjaan',
+        ].map((key) => [key, fillEmpty(f, key)])
+      ),
       context_summary: combined || f.context_summary,
       boq_items: data.boq_items?.length ? data.boq_items : f.boq_items,
       officials: data.officials || f.officials,
@@ -266,7 +286,17 @@ export default function TenderPage() {
     setStep(2)
   }
 
-  const handleExtract = () =>
+  const handleExtract = () => {
+    const tolak = cekUnggahan(dp3Files)
+    if (tolak) {
+      setError(tolak)
+      setRetryAction(null)
+      return undefined
+    }
+    return runExtract()
+  }
+
+  const runExtract = () =>
     runFlow(setExtracting, 'Gagal mengekstrak konteks dari dokumen.', handleExtract, async (mk) => {
       const fd = new FormData()
       if (rksId) fd.append('rks_artifact_id', rksId)
@@ -442,7 +472,14 @@ export default function TenderPage() {
   const needReselectDp3 = dp3Files.length === 0 && dp3Meta.length > 0
 
   const busy = extracting || generating
-  const canExtract = info.judul.trim().length > 0 && !busy && !rksLoading
+  const uploadError = cekUnggahan(dp3Files)
+  const canExtract = info.judul.trim().length > 0 && !busy && !rksLoading && !uploadError
+
+  // Badge per field; field yang tidak ada di dokumen selalu "Perlu diisi" setelah ekstraksi berjalan.
+  const sudahEkstrak = Object.keys(fieldStatus).length > 0
+  const statusFor = (key) =>
+    fieldStatus[key] ||
+    (sudahEkstrak && SELALU_KOSONG.includes(key) ? { label: key, status: 'tidak ditemukan', value: null } : undefined)
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 pt-6 pb-20 sm:px-6 lg:pt-8">
@@ -676,6 +713,16 @@ export default function TenderPage() {
             )}
           </div>
 
+          {uploadError && (
+            <p
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{uploadError}</span>
+            </p>
+          )}
+
           <div className="pt-1">
             <button
               type="submit"
@@ -825,7 +872,7 @@ export default function TenderPage() {
                   Nama Pengadaan <span className="text-rose-600 dark:text-rose-400">*</span>
                 </>
               }
-              status={fieldStatus.nama_pengadaan}
+              status={statusFor('nama_pengadaan')} fieldKey="nama_pengadaan"
               className="sm:col-span-2"
             >
               <input
@@ -836,7 +883,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Nomor Tender">
+            <FieldGroup label="Nomor Tender" status={statusFor('nomor_tender')} fieldKey="nomor_tender">
               <input
                 className="input-field"
                 value={form.nomor_tender}
@@ -844,7 +891,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Tanggal Dokumen">
+            <FieldGroup label="Tanggal Dokumen" status={statusFor('tanggal')} fieldKey="tanggal">
               <input
                 className="input-field"
                 type="date"
@@ -853,7 +900,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Risiko CSMS" status={fieldStatus.resiko_csms}>
+            <FieldGroup label="Risiko CSMS" status={statusFor('resiko_csms')} fieldKey="resiko_csms">
               <select
                 className="input-field"
                 value={form.resiko_csms}
@@ -866,7 +913,7 @@ export default function TenderPage() {
               </select>
             </FieldGroup>
 
-            <FieldGroup label="Golongan Usaha" status={fieldStatus.golongan_usaha}>
+            <FieldGroup label="Golongan Usaha" status={statusFor('golongan_usaha')} fieldKey="golongan_usaha">
               <select
                 className="input-field"
                 value={form.golongan_usaha}
@@ -879,7 +926,7 @@ export default function TenderPage() {
               </select>
             </FieldGroup>
 
-            <FieldGroup label="HPS Prime Cost (Rp)" status={fieldStatus.prime_cost}>
+            <FieldGroup label="HPS Prime Cost (Rp)" status={statusFor('prime_cost')} fieldKey="prime_cost">
               <input
                 className="input-field"
                 type="number"
@@ -888,7 +935,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Total HPS dengan KR (Rp)" status={fieldStatus.total_dengan_kr}>
+            <FieldGroup label="Total HPS dengan KR (Rp)" status={statusFor('total_dengan_kr')} fieldKey="total_dengan_kr">
               <input
                 className="input-field"
                 type="number"
@@ -897,7 +944,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Jangka Waktu Pelaksanaan (hari kalender)" status={fieldStatus.jangka_waktu_hari}>
+            <FieldGroup label="Jangka Waktu Pelaksanaan (hari kalender)" status={statusFor('jangka_waktu_hari')} fieldKey="jangka_waktu_hari">
               <input
                 className="input-field"
                 type="number"
@@ -910,6 +957,8 @@ export default function TenderPage() {
             <FieldGroup
               label="Masa Pemeliharaan (hari kalender)"
               hint="Opsional; dikosongkan dengan penanda bila tidak diisi."
+              status={statusFor('mpa_hari')}
+              fieldKey="mpa_hari"
             >
               <input
                 className="input-field"
@@ -920,7 +969,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="TKDN Minimal (%)" status={fieldStatus.tkdn_minimal}>
+            <FieldGroup label="TKDN Minimal (%)" status={statusFor('tkdn_minimal')} fieldKey="tkdn_minimal">
               <input
                 className="input-field"
                 type="number"
@@ -931,7 +980,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Metode Pemenuhan" status={fieldStatus.metode_pemenuhan}>
+            <FieldGroup label="Metode Pemenuhan" status={statusFor('metode_pemenuhan')} fieldKey="metode_pemenuhan">
               <input
                 className="input-field"
                 value={form.metode_pemenuhan}
@@ -940,7 +989,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Jenis Kontrak" status={fieldStatus.jenis_kontrak}>
+            <FieldGroup label="Jenis Kontrak" status={statusFor('jenis_kontrak')} fieldKey="jenis_kontrak">
               <input
                 className="input-field"
                 value={form.jenis_kontrak}
@@ -949,7 +998,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Pejabat Procurement – Nama">
+            <FieldGroup label="Pejabat Procurement – Nama" status={statusFor('pejabat_procurement_nama')} fieldKey="pejabat_procurement_nama">
               <input
                 className="input-field"
                 value={form.pejabat_procurement_nama}
@@ -957,7 +1006,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Pejabat Procurement – Jabatan">
+            <FieldGroup label="Pejabat Procurement – Jabatan" status={statusFor('pejabat_procurement_jabatan')} fieldKey="pejabat_procurement_jabatan">
               <input
                 className="input-field"
                 value={form.pejabat_procurement_jabatan}
@@ -965,7 +1014,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Pejabat Berwenang">
+            <FieldGroup label="Pejabat Berwenang" status={statusFor('pejabat_berwenang')} fieldKey="pejabat_berwenang">
               <input
                 className="input-field"
                 value={form.pejabat_berwenang}
@@ -973,7 +1022,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Pengawas Pekerjaan (Direksi Pekerjaan)">
+            <FieldGroup label="Pengawas Pekerjaan (Direksi Pekerjaan)" status={statusFor('pengawas_pekerjaan')} fieldKey="pengawas_pekerjaan">
               <input
                 className="input-field"
                 value={form.pengawas_pekerjaan}
@@ -981,7 +1030,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Tanggal Pre-Bid Meeting">
+            <FieldGroup label="Tanggal Pre-Bid Meeting" status={statusFor('prebid_tanggal')} fieldKey="prebid_tanggal">
               <input
                 className="input-field"
                 type="date"
@@ -990,7 +1039,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Waktu Pre-Bid">
+            <FieldGroup label="Waktu Pre-Bid" status={statusFor('prebid_waktu')} fieldKey="prebid_waktu">
               <input
                 className="input-field"
                 type="time"
@@ -999,7 +1048,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Tempat Pre-Bid">
+            <FieldGroup label="Tempat Pre-Bid" status={statusFor('prebid_tempat')} fieldKey="prebid_tempat">
               <input
                 className="input-field"
                 value={form.prebid_tempat}
@@ -1007,7 +1056,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Pemasukan Penawaran – Mulai">
+            <FieldGroup label="Pemasukan Penawaran – Mulai" status={statusFor('pemasukan_mulai')} fieldKey="pemasukan_mulai">
               <input
                 className="input-field"
                 type="datetime-local"
@@ -1016,7 +1065,7 @@ export default function TenderPage() {
               />
             </FieldGroup>
 
-            <FieldGroup label="Pemasukan Penawaran – Selesai">
+            <FieldGroup label="Pemasukan Penawaran – Selesai" status={statusFor('pemasukan_selesai')} fieldKey="pemasukan_selesai">
               <input
                 className="input-field"
                 type="datetime-local"

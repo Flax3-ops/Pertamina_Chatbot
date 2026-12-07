@@ -153,15 +153,37 @@ def get_recent_rks():
     return {"files": docx_files[:10]}
 
 
+def _form_bool(value: Optional[str], default: bool = True) -> bool:
+    """Bool dari field form teks. `bool = Form(True)` tidak dipakai: FastAPI 0.157 membaca field yang tidak
+    dikirim sebagai False (semantik checkbox), sehingga bawaan True hilang dan LLM mati diam-diam."""
+    if value is None or str(value).strip() == "":
+        return default
+    return str(value).strip().lower() not in {"0", "false", "no", "off", "tidak"}
+
+
 async def _read_extract_uploads(rks_file, boq_file, dp3_files) -> Dict[str, Any]:
-    """Baca semua upload menjadi bytes (UploadFile tidak boleh dipakai setelah request selesai)."""
-    return {
-        "rks_name": rks_file.filename if rks_file and rks_file.filename else None,
-        "rks_bytes": await rks_file.read() if rks_file and rks_file.filename else None,
-        "boq_name": boq_file.filename if boq_file and boq_file.filename else None,
-        "boq_bytes": await boq_file.read() if boq_file and boq_file.filename else None,
-        "dp3_tuples": [(f.filename, await f.read()) for f in (dp3_files or []) if f and f.filename],
-    }
+    """Baca semua upload menjadi bytes (UploadFile tidak boleh dipakai setelah request selesai).
+
+    Semua berkas divalidasi (maks 10 berkas, 20 MB per berkas; ZIP = 1 berkas) dan ZIP di dp3_files
+    diekstrak aman (K§5.7a). `UnggahanDitolak` -> HTTP 422."""
+    from tools.extract import upload
+    rks_name = rks_file.filename if rks_file and rks_file.filename else None
+    rks_bytes = await rks_file.read() if rks_name else None
+    boq_name = boq_file.filename if boq_file and boq_file.filename else None
+    boq_bytes = await boq_file.read() if boq_name else None
+    dp3_raw = [(f.filename, await f.read()) for f in (dp3_files or []) if f and f.filename]
+    try:
+        semua = list(dp3_raw)
+        if rks_name:
+            semua.append((rks_name, rks_bytes))
+        if boq_name:
+            semua.append((boq_name, boq_bytes))
+        upload.validasi_unggahan(semua)
+        dp3_tuples, dilewati = upload.siapkan_unggahan(dp3_raw)
+    except upload.UnggahanDitolak as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {"rks_name": rks_name, "rks_bytes": rks_bytes, "boq_name": boq_name, "boq_bytes": boq_bytes,
+            "dp3_tuples": dp3_tuples, "dp3_dilewati": dilewati}
 
 
 @app.post("/api/tender/extract-context")
@@ -171,13 +193,14 @@ async def extract_context(
     boq_file: Optional[UploadFile] = File(None),
     rks_artifact_id: Optional[str] = Form(None),
     dp3_files: Optional[List[UploadFile]] = File(None),
+    use_llm: Optional[str] = Form(None),
 ):
     """
     Extracts project metadata, CSMS risk, scope of work, HPS, and DP3 supporting documents from uploaded files.
     """
     uploads = await _read_extract_uploads(rks_file, boq_file, dp3_files)
     return await run_in_threadpool(_extract_context_sync, rks_filepath=rks_filepath,
-                                   rks_artifact_id=rks_artifact_id, **uploads)
+                                   rks_artifact_id=rks_artifact_id, use_llm=_form_bool(use_llm, True), **uploads)
 
 
 @app.post("/api/tender/extract-context/jobs")
@@ -187,16 +210,51 @@ async def extract_context_job(
     boq_file: Optional[UploadFile] = File(None),
     rks_artifact_id: Optional[str] = Form(None),
     dp3_files: Optional[List[UploadFile]] = File(None),
+    use_llm: Optional[str] = Form(None),
 ):
     """Versi job dari extract-context: mengembalikan {job_id}; hasil lewat GET /api/jobs/{job_id}."""
     uploads = await _read_extract_uploads(rks_file, boq_file, dp3_files)
     job_id = jobs.submit("extract-context", _extract_context_sync, rks_filepath=rks_filepath,
-                         rks_artifact_id=rks_artifact_id, **uploads)
+                         rks_artifact_id=rks_artifact_id, use_llm=_form_bool(use_llm, True), **uploads)
     return {"job_id": job_id, "status": "queued"}
 
 
+def _baca_berkas(path) -> Optional[bytes]:
+    try:
+        return Path(path).read_bytes() if path and os.path.exists(path) else None
+    except OSError:
+        return None
+
+
+def _gabung_autofill_tender(field_status, dp3_data, rks_data, *, use_llm, extra_docs):
+    """Jalankan autofill_tender (K§6.3). Nilai pengguna (`asal`) tetap menang dan tidak dikirim ke LLM;
+    key lama FIELD_LABELS dipertahankan dan key baru §6 ditambahkan. Mengembalikan (field_status, issues)."""
+    from tools.extract.pages import read_pages
+    from tools.tender.autofill import autofill_tender
+    docs = list(dp3_data.get("dp3_docs") or [])
+    for name, raw, peran in extra_docs:
+        if name and raw:
+            try:
+                dok = read_pages(name, raw)
+            except Exception:
+                continue
+            dok["peran"] = peran
+            docs.append(dok)
+    pengguna = {k for k, v in field_status.items() if v.get("asal")}
+    hasil = autofill_tender(docs, dp3_data.get("dp3_fields") or {}, rks_data.get("officials"),
+                            pakai_llm=use_llm, sudah_ada=pengguna)
+    gabung = dict(hasil["field_status"])
+    for key in pengguna:
+        lama = field_status[key]
+        gabung[key] = {**lama, "metode": "pengguna", "perlu_dicek": False, "alternatif": [], "konflik": [],
+                       "catatan": "", "source": lama.get("source") or {
+                           "filename": "", "halaman": None, "location": "berkas yang diunggah", "kutipan": ""}}
+    return gabung, hasil["issues"]
+
+
 def _extract_context_sync(*, rks_name=None, rks_bytes=None, rks_filepath=None, boq_name=None,
-                          boq_bytes=None, rks_artifact_id=None, dp3_tuples=None) -> Dict[str, Any]:
+                          boq_bytes=None, rks_artifact_id=None, dp3_tuples=None, use_llm: bool = True,
+                          dp3_dilewati=None) -> Dict[str, Any]:
     """Logika ekstraksi sinkron (dipakai endpoint lama lewat threadpool dan versi job)."""
     content = rks_bytes
     dp3_tuples = list(dp3_tuples or [])
@@ -294,15 +352,22 @@ def _extract_context_sync(*, rks_name=None, rks_bytes=None, rks_filepath=None, b
             if user_values.get(field, (None, None))[0] in (None, "") and paket.get(key) not in (None, ""):
                 user_values[field] = (paket[key], {"filename": f"RKS-{rks_artifact_id[:8]}", "location": where})
     field_status = build_field_status(user_values, dp3_data.get("dp3_fields") or {})
+    field_status, autofill_issues = _gabung_autofill_tender(
+        field_status, dp3_data, rks_data, use_llm=use_llm,
+        extra_docs=[(rks_name, rks_bytes, "rks"), (os.path.basename(rks_filepath) if rks_filepath else None,
+                                                     _baca_berkas(rks_filepath), "rks"),
+                    (boq_name, boq_bytes, "boq")])
     value_of = lambda field: field_status[field]["value"]
     field_sources = {f: v["source"] for f, v in field_status.items() if v.get("source")}
     # DP3 sudah mengisi HPS dari OE: pesan "tidak ditemukan di BOQ" tidak lagi relevan untuk nilai yang terisi.
     boq_issues = [i for i in boq_data.get("issues", [])
                   if not ("Prime Cost tidak ditemukan" in i and value_of("prime_cost") is not None)
                   and not ("Total HPS termasuk" in i and value_of("total_dengan_kr") is not None)]
+    from tools.tender.autofill import TENDER_SPECS
+    sumber_mungkin = {sp.key for sp in TENDER_SPECS if sp.sumber_mungkin}
     missing_issues = [f"{v['label']} tidak ditemukan di dokumen; isi manual."
-                      for v in field_status.values() if v["status"] == "tidak ditemukan"
-                      and (dp3_tuples or user_rks_given or user_boq_given)]
+                      for k, v in field_status.items() if v["status"] == "tidak ditemukan"
+                      and k in sumber_mungkin and (dp3_tuples or user_rks_given or user_boq_given)]
 
     # Teks lingkup untuk Lampiran B RK: paket RKS (persis) > hasil ekstraksi DP3; selalu dengan sumbernya.
     lingkup = None
@@ -310,7 +375,6 @@ def _extract_context_sync(*, rks_name=None, rks_bytes=None, rks_filepath=None, b
         lingkup = {"teks": paket["ruang_lingkup"]["teks"], "sumber": paket["ruang_lingkup"]["sumber"]}
     elif dp3_data.get("dp3_lingkup"):
         lingkup = dp3_data["dp3_lingkup"]
-    dp3_extra = (dp3_data.get("dp3_fields") or {}).get("_extra", {})
 
     return {
         "status": "success",
@@ -318,7 +382,10 @@ def _extract_context_sync(*, rks_name=None, rks_bytes=None, rks_filepath=None, b
         "paket": ({k: paket[k] for k in ("sumber", "judul", "kualifikasi_csms", "golongan_usaha", "jenis_pengadaan",
                                          "jangka_waktu_hari", "tidak_ditemukan")} if paket else None),
         "lingkup_pekerjaan": lingkup,
-        "mpa_hari": dp3_extra.get("mpa_hari"),
+        "mpa_hari": value_of("mpa_hari"),
+        "nomor_tender": value_of("nomor_tender"),
+        "pejabat_berwenang": value_of("pejabat_berwenang"),
+        "pengawas_pekerjaan": value_of("pengawas_pekerjaan"),
         "nama_pengadaan": value_of("nama_pengadaan") or "",
         "resiko_csms": value_of("resiko_csms"),
         "officials": rks_data.get("officials", {}),
@@ -338,13 +405,13 @@ def _extract_context_sync(*, rks_name=None, rks_bytes=None, rks_filepath=None, b
         "base_context_summary": base_summary,
         "combined_context_summary": "\n\n".join(full_context_parts),
         "sources": {**rks_data.get("sources", {}), **boq_data.get("sources", {}), **field_sources},
-        "issues": rks_data.get("issues", []) + boq_issues + dp3_issues + missing_issues
+        "issues": rks_data.get("issues", []) + boq_issues + dp3_issues + autofill_issues + missing_issues
                   + (dp3_data.get("dp3_fields") or {}).get("_issues", []),
         "dp3_summary": dp3_data.get("dp3_summary", ""),
         "dp3_summary_source": dp3_data.get("dp3_summary_source"),
         "dp3_file_summaries": dp3_data.get("dp3_file_summaries", []),
         "dp3_files_processed": dp3_data.get("files_processed", []),
-        "dp3_files_skipped": dp3_data.get("files_skipped", []),
+        "dp3_files_skipped": list(dp3_dilewati or []) + dp3_data.get("files_skipped", []),
         "dp3_documents": dp3_data.get("dp3_documents", []),
     }
 

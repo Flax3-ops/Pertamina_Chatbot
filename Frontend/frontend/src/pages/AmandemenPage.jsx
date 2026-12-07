@@ -15,9 +15,62 @@ import {
   RefreshCw,
   FileCheck2,
   RotateCcw,
+  Upload,
+  X,
 } from 'lucide-react'
-import { amendmentService, getErrorMessage } from '../services/api'
+import { amendmentService, jobService, getErrorMessage } from '../services/api'
 import { useSessionState, readSession, writeSession, removeSession } from '../hooks/useSessionState'
+import FieldStatusBadge from '../components/FieldStatusBadge'
+
+// Opsi dropdown kontrak untuk kontrak induk dari luar aplikasi (kontrak-02 §10.3).
+const UPLOAD_CONTRACT = '__upload__'
+const TEMPLATE_IKN = 'template_ikn'
+const AUTO_LEVEL = '__auto__'
+const MAX_FILES = 10
+const MAX_FILE_BYTES = 20 * 1024 * 1024
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+const LEVEL_OPTIONS = ROMAN.map((r) => `Amendemen ${r}`)
+const JENIS_OPTIONS = [
+  { value: 'waktu', label: 'Waktu' },
+  { value: 'nilai', label: 'Nilai' },
+  { value: 'lingkup', label: 'Lingkup' },
+]
+const PERINGATAN_NILAI =
+  'Amandemen bernilai: rekap harga Lampiran C belum tervalidasi (T-01). Jangan dipakai untuk kontrak sungguhan.'
+// Key hasil hitung-waktu (kontrak-02 §9.2) yang mengisi form.
+const HITUNG_KEYS = ['mpl_hari', 'mpp_hari', 'mpl_tanggal', 'mpa_tanggal', 'tanggal_berlaku_amendemen', 'tanggal_akhir_kontrak']
+// Key konteks isi otomatis yang dipetakan satu-satu ke field form (selain dasar_dokumen).
+const AUTOFILL_KEYS = [
+  'project_name', 'contract_ref', 'contract_date', 'tanggal_amendemen', 'company_rep_name', 'company_rep_title',
+  'contractor_name', 'contractor_office', 'contractor_rep_name', 'contractor_rep_title', 'nilai_pekerjaan_baru',
+  'tanggal_sp3mk', 'nomor_sp3mk', 'durasi_bulan_pemeliharaan', 'durasi_kontrak_hari', 'lingkup_pekerjaan',
+  'tambahan_pekerjaan', 'tanggal_mulai_pekerjaan', 'mpl_awal_hari', 'tambahan_hari', 'masa_pemeliharaan_hari',
+  'huruf_awal_dasar', 'mpa_hari', ...HITUNG_KEYS,
+]
+
+function ringkasHalaman(halaman) {
+  const nomor = (Array.isArray(halaman) ? halaman : [])
+    .flatMap((p) => (Array.isArray(p) ? p : [p]))
+    .map(Number)
+    .filter((n) => Number.isFinite(n))
+    .sort((a, b) => a - b)
+  const out = []
+  let i = 0
+  while (i < nomor.length) {
+    let j = i
+    while (j + 1 < nomor.length && nomor[j + 1] === nomor[j] + 1) j++
+    out.push(i === j ? `${nomor[i]}` : `${nomor[i]}–${nomor[j]}`)
+    i = j + 1
+  }
+  return out.join(', ')
+}
+
+function periksaBerkas(berkas) {
+  if (berkas.length > MAX_FILES) return `Maksimal ${MAX_FILES} berkas per unggahan (ZIP dihitung 1 berkas).`
+  const besar = berkas.find((f) => f.size > MAX_FILE_BYTES)
+  if (besar) return `Berkas "${besar.name}" melebihi 20 MB.`
+  return ''
+}
 
 // Kunci sessionStorage halaman ini (lihat hooks/useSessionState.js).
 const PAGE = 'amandemen'
@@ -58,6 +111,13 @@ const DEFAULT_FORM = {
   lingkup_pekerjaan: '',
   tambahan_pekerjaan: '',
   dasar_dokumen_text: '',
+  jenis_amandemen: [],
+  level_auto: false,
+  tanggal_mulai_pekerjaan: '',
+  mpl_awal_hari: '',
+  tambahan_hari: '',
+  masa_pemeliharaan_hari: '',
+  huruf_awal_dasar: '',
 }
 
 // Nilai dari API bisa null/undefined: tampilkan sebagai string kosong.
@@ -98,7 +158,56 @@ export default function AmandemenPage() {
 
   const [form, setForm] = useSessionState(PAGE, 'form', DEFAULT_FORM)
 
-  const setField = (key, val) => setForm((f) => ({ ...f, [key]: val }))
+  // Hasil isi otomatis (status per field, daftar dokumen, issues, info tingkat/jenis). Berkas tidak disimpan di sesi.
+  const [fieldStatus, setFieldStatus] = useSessionState(PAGE, 'fieldStatus', {})
+  const [autofill, setAutofill] = useSessionState(PAGE, 'autofill', null)
+  const [contractFile, setContractFile] = useState(null)
+  const [baseFiles, setBaseFiles] = useState([])
+  const [useLlm, setUseLlm] = useState(true)
+  const [autofilling, setAutofilling] = useState(false)
+  const [autofillProgress, setAutofillProgress] = useState(null)
+  const [autofillError, setAutofillError] = useState('')
+  const [hitungBusy, setHitungBusy] = useState(false)
+  const [hitungError, setHitungError] = useState('')
+  // Field yang sudah disentuh pengguna sejak pemuatan terakhir: tidak ditimpa isi otomatis.
+  const touchedRef = useRef(new Set())
+
+  const setField = (key, val) => {
+    touchedRef.current.add(key)
+    setForm((f) => ({ ...f, [key]: val }))
+  }
+
+  const isTemplate = selectedContractId === TEMPLATE_IKN
+  const isUpload = selectedContractId === UPLOAD_CONTRACT
+  const jenisDipilih = Array.isArray(form.jenis_amandemen) ? form.jenis_amandemen : []
+  const levelInfo = autofill?.level || null
+  const badge = (key) => <FieldStatusBadge status={fieldStatus?.[key]} fieldKey={key} />
+
+  const toggleJenis = (value) => {
+    touchedRef.current.add('jenis_amandemen')
+    setForm((f) => {
+      const cur = Array.isArray(f.jenis_amandemen) ? f.jenis_amandemen : []
+      const next = cur.includes(value) ? cur.filter((v) => v !== value) : [...cur, value]
+      return { ...f, jenis_amandemen: JENIS_OPTIONS.map((o) => o.value).filter((v) => next.includes(v)) }
+    })
+  }
+
+  const handleLevelChange = (value) => {
+    touchedRef.current.add('amendment_level')
+    if (value === AUTO_LEVEL && levelInfo?.label) {
+      setForm((f) => ({ ...f, amendment_level: levelInfo.label, level_auto: true }))
+    } else {
+      setForm((f) => ({ ...f, amendment_level: value, level_auto: false }))
+    }
+  }
+
+  const resetAutofill = () => {
+    touchedRef.current = new Set()
+    setFieldStatus({})
+    setAutofill(null)
+    setAutofillError('')
+    setHitungError('')
+  }
 
   // 1. Load available contracts on mount
   const loadContracts = useCallback(async () => {
@@ -120,7 +229,7 @@ export default function AmandemenPage() {
   // 2. Load context when a contract is selected
   const loadContractContext = useCallback(
     async (contractId) => {
-      if (!contractId) return
+      if (!contractId || contractId === UPLOAD_CONTRACT) return
       setLoadingContext(true)
       setError(null)
       try {
@@ -157,14 +266,24 @@ export default function AmandemenPage() {
           lingkup_pekerjaan: orEmpty(ctx.lingkup_pekerjaan),
           tambahan_pekerjaan: orEmpty(ctx.tambahan_pekerjaan),
           dasar_dokumen_text: Array.isArray(ctx.dasar_dokumen) ? ctx.dasar_dokumen.join('\n') : '',
+          jenis_amandemen: [],
+          level_auto: false,
+          tanggal_mulai_pekerjaan: orEmpty(ctx.tanggal_mulai_pekerjaan),
+          mpl_awal_hari: orEmpty(ctx.mpl_awal_hari),
+          tambahan_hari: orEmpty(ctx.tambahan_hari),
+          masa_pemeliharaan_hari: orEmpty(ctx.masa_pemeliharaan_hari),
+          huruf_awal_dasar: orEmpty(ctx.huruf_awal_dasar),
         }))
+        touchedRef.current = new Set()
+        setFieldStatus({})
+        setAutofill(null)
       } catch (err) {
         setError(getErrorMessage(err, 'Gagal memuat konteks kontrak acuan.'))
       } finally {
         setLoadingContext(false)
       }
     },
-    [setForm]
+    [setForm, setFieldStatus, setAutofill]
   )
 
   // 3. Load history
@@ -201,7 +320,179 @@ export default function AmandemenPage() {
   const handleContractChange = (e) => {
     const id = e.target.value
     setSelectedContractId(id)
+    setBaseFiles([])
+    setContractFile(null)
+    if (id === UPLOAD_CONTRACT) {
+      // Kontrak induk dari luar aplikasi: form dimulai kosong, diisi lewat "Isi otomatis".
+      setForm({ ...DEFAULT_FORM, contract_id: UPLOAD_CONTRACT })
+      resetAutofill()
+      return
+    }
     loadContractContext(id)
+  }
+
+  const handleAutofill = async () => {
+    if (autofilling) return
+    setAutofillError('')
+    if (isUpload && !contractFile) {
+      setAutofillError('Pilih berkas kontrak induk (DOCX/PDF) terlebih dahulu.')
+      return
+    }
+    if (baseFiles.length === 0) {
+      setAutofillError('Unggah minimal satu dokumen dasar amandemen.')
+      return
+    }
+    const semua = [...baseFiles, ...(contractFile ? [contractFile] : [])]
+    const salah = periksaBerkas(semua)
+    if (salah) {
+      setAutofillError(salah)
+      return
+    }
+    const fd = new FormData()
+    if (isUpload) fd.append('contract_file', contractFile)
+    else fd.append('contract_id', selectedContractId)
+    baseFiles.forEach((f) => fd.append('files', f))
+    fd.append('use_llm', useLlm ? 'true' : 'false')
+    setAutofilling(true)
+    setAutofillProgress({ message: 'Mengirim permintaan…', pct: 0 })
+    try {
+      const res = await jobService.amendmentAutofill(fd, {
+        onProgress: (p) => mountedRef.current && setAutofillProgress({ message: p.message, pct: p.pct ?? p.progress ?? 0 }),
+      })
+      if (!mountedRef.current) return
+      terapkanAutofill(res || {})
+    } catch (err) {
+      if (mountedRef.current) setAutofillError(getErrorMessage(err, 'Gagal mengisi otomatis dari dokumen.'))
+    } finally {
+      if (mountedRef.current) {
+        setAutofilling(false)
+        setAutofillProgress(null)
+      }
+    }
+  }
+
+  // Hasil mengisi hanya field yang belum disentuh pengguna dan hanya dengan nilai yang tidak kosong.
+  const terapkanAutofill = (res) => {
+    const ctx = res.context || {}
+    const touched = touchedRef.current
+    const level = res.amendment_level || null
+    const jenis = res.jenis_amandemen || null
+    setForm((prev) => {
+      const next = { ...prev }
+      for (const key of AUTOFILL_KEYS) {
+        if (touched.has(key)) continue
+        const v = ctx[key]
+        if (v === null || v === undefined || v === '') continue
+        next[key] = v
+      }
+      if (!touched.has('dasar_dokumen_text') && Array.isArray(ctx.dasar_dokumen) && ctx.dasar_dokumen.length) {
+        next.dasar_dokumen_text = ctx.dasar_dokumen.join('\n')
+      }
+      if (!touched.has('jenis_amandemen') && Array.isArray(jenis?.nilai)) {
+        next.jenis_amandemen = JENIS_OPTIONS.map((o) => o.value).filter((v) => jenis.nilai.includes(v))
+      }
+      if (!touched.has('amendment_level') && level) {
+        if (level.bisa_otomatis && level.label) {
+          next.amendment_level = level.label
+          next.level_auto = true
+        } else {
+          // Tidak bisa ditentukan otomatis: pengguna wajib memilih sendiri.
+          next.amendment_level = ''
+          next.level_auto = false
+        }
+      }
+      return next
+    })
+    setFieldStatus((prev) => {
+      const next = { ...prev }
+      for (const [key, st] of Object.entries(res.field_status || {})) {
+        if (!touched.has(key)) next[key] = st
+      }
+      return next
+    })
+    setAutofill({
+      dokumen: res.dokumen || [],
+      issues: res.issues || [],
+      peringatan: res.peringatan || null,
+      jenis: jenis ? { otomatis: Boolean(jenis.otomatis), sumber: jenis.sumber || null } : null,
+      level,
+    })
+  }
+
+  const handleHitungWaktu = async () => {
+    if (hitungBusy) return
+    setHitungError('')
+    const angka = (v) => (v === '' || v === null || v === undefined ? 0 : Number(v))
+    const payload = {
+      tanggal_mulai: (form.tanggal_mulai_pekerjaan || '').trim(),
+      mpl_awal_hari: angka(form.mpl_awal_hari),
+      tambahan_hari: angka(form.tambahan_hari),
+      mpa_hari: angka(form.mpa_hari),
+      masa_pemeliharaan_hari: angka(form.masa_pemeliharaan_hari),
+      durasi_kontrak_hari: angka(form.durasi_kontrak_hari),
+    }
+    if (!payload.tanggal_mulai) {
+      setHitungError('Isi tanggal mulai pekerjaan terlebih dahulu.')
+      return
+    }
+    setHitungBusy(true)
+    try {
+      const res = await amendmentService.hitungWaktu(payload)
+      if (!mountedRef.current) return
+      const baru = {}
+      const status = {}
+      for (const key of HITUNG_KEYS) {
+        if (res?.[key] === null || res?.[key] === undefined) continue
+        baru[key] = res[key]
+        status[key] = {
+          label: key,
+          status: 'dihitung',
+          value: res[key],
+          metode: 'dihitung',
+          perlu_dicek: true,
+          source: null,
+          catatan: 'dari tombol Hitung ulang tanggal',
+        }
+        touchedRef.current.add(key)
+      }
+      setForm((f) => ({ ...f, ...baru }))
+      setFieldStatus((prev) => ({ ...prev, ...status }))
+    } catch (err) {
+      if (mountedRef.current) setHitungError(getErrorMessage(err, 'Gagal menghitung ulang tanggal.'))
+    } finally {
+      if (mountedRef.current) setHitungBusy(false)
+    }
+  }
+
+  const pilihBerkasDasar = (e) => {
+    const dipilih = Array.from(e.target.files || [])
+    e.target.value = ''
+    if (dipilih.length === 0) return
+    const gabung = [...baseFiles, ...dipilih.filter((f) => !baseFiles.some((b) => b.name === f.name && b.size === f.size))]
+    const salah = periksaBerkas([...gabung, ...(contractFile ? [contractFile] : [])])
+    if (salah) {
+      setAutofillError(salah)
+      return
+    }
+    setAutofillError('')
+    setBaseFiles(gabung)
+  }
+
+  const pilihKontrakInduk = (e) => {
+    const f = e.target.files?.[0] || null
+    e.target.value = ''
+    if (!f) return
+    if (!/\.(docx|pdf)$/i.test(f.name)) {
+      setAutofillError('Kontrak induk harus DOCX atau PDF.')
+      return
+    }
+    const salah = periksaBerkas([...baseFiles, f])
+    if (salah) {
+      setAutofillError(salah)
+      return
+    }
+    setAutofillError('')
+    setContractFile(f)
   }
 
   const isValidNumber = (val) =>
@@ -216,8 +507,11 @@ export default function AmandemenPage() {
       isValidNumber(form.nilai_pekerjaan_baru) &&
       isValidNumber(form.mpp_hari) &&
       isValidNumber(form.mpl_hari) &&
-      isValidNumber(form.mpa_hari)
+      isValidNumber(form.mpa_hari) &&
+      // Template IKN tetap berjalan seperti semula; selain itu minimal satu jenis amandemen wajib.
+      (isTemplate || jenisDipilih.length > 0)
   )
+  const tampilkanNilaiWarning = !isTemplate && jenisDipilih.includes('nilai')
 
   // Handle Generate Submission
   const handleGenerate = async (e) => {
@@ -237,7 +531,7 @@ export default function AmandemenPage() {
         .filter(Boolean)
 
       const payload = {
-        contract_id: selectedContractId,
+        contract_id: isUpload ? null : selectedContractId,
         project_name: form.project_name.trim(),
         contract_ref: form.contract_ref.trim(),
         contract_date: form.contract_date.trim(),
@@ -266,6 +560,13 @@ export default function AmandemenPage() {
         lingkup_pekerjaan: (form.lingkup_pekerjaan || '').trim(),
         tambahan_pekerjaan: form.tambahan_pekerjaan?.trim() || null,
         dasar_dokumen: dasarList,
+        jenis_amandemen: isTemplate ? [] : jenisDipilih,
+        tanggal_mulai_pekerjaan: (form.tanggal_mulai_pekerjaan || '').trim() || null,
+        mpl_awal_hari: numOrNull(form.mpl_awal_hari),
+        tambahan_hari: numOrNull(form.tambahan_hari),
+        masa_pemeliharaan_hari: numOrNull(form.masa_pemeliharaan_hari),
+        huruf_awal_dasar: (form.huruf_awal_dasar || '').trim() || null,
+        field_status: !isTemplate && Object.keys(fieldStatus || {}).length ? fieldStatus : null,
       }
 
       const res = await amendmentService.generate(payload)
@@ -393,12 +694,131 @@ export default function AmandemenPage() {
                     {c.project_name} ({c.contract_ref || c.id})
                   </option>
                 ))}
+                <option value={UPLOAD_CONTRACT}>Unggah kontrak induk (DOCX/PDF)</option>
               </select>
               <p className="mt-1.5 text-xs text-slate-500">
                 Pilih kontrak dari gudang kontrak atau gunakan template resmi bawaan (DPPU
                 Nusantara IKN).
               </p>
             </div>
+
+            {isUpload && (
+              <div className="mt-4">
+                <label htmlFor="amd-contract-file" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                  Berkas Kontrak Induk (DOCX/PDF) <span className="text-rose-600 dark:text-rose-400">*</span>
+                </label>
+                <input
+                  id="amd-contract-file"
+                  type="file"
+                  accept=".docx,.pdf"
+                  onChange={pilihKontrakInduk}
+                  disabled={autofilling}
+                  className="input-field"
+                />
+                {contractFile && (
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Terpilih: <strong className="text-slate-800 dark:text-slate-200">{contractFile.name}</strong>
+                  </p>
+                )}
+              </div>
+            )}
+
+            {!isTemplate && (
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+                  <Upload className="h-4 w-4" />
+                  Dokumen dasar amandemen
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Unggah nota dinas, notulen, atau berita acara (PDF/DOCX, boleh ZIP). Maksimal {MAX_FILES} berkas, 20 MB
+                  per berkas; ZIP dihitung 1 berkas.
+                </p>
+                <input
+                  id="amd-base-files"
+                  type="file"
+                  multiple
+                  accept=".pdf,.docx,.xlsx,.txt,.zip"
+                  onChange={pilihBerkasDasar}
+                  disabled={autofilling}
+                  className="input-field mt-3"
+                />
+                {baseFiles.length > 0 && (
+                  <ul className="mt-2 space-y-1 text-xs text-slate-700 dark:text-slate-200">
+                    {baseFiles.map((f, i) => (
+                      <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-2">
+                        <span className="truncate">{f.name}</span>
+                        <button
+                          type="button"
+                          aria-label={`Hapus ${f.name}`}
+                          disabled={autofilling}
+                          onClick={() => setBaseFiles((list) => list.filter((_, idx) => idx !== i))}
+                          className="shrink-0 text-slate-400 hover:text-rose-600"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <label className="mt-3 flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} disabled={autofilling} />
+                  Lengkapi dengan AI (hasil AI ditandai dan perlu dicek)
+                </label>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleAutofill}
+                    disabled={autofilling || generating || loadingContext}
+                    className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {autofilling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                    Isi otomatis
+                  </button>
+                  {autofilling && autofillProgress && (
+                    <span role="status" className="text-xs text-slate-500">
+                      {autofillProgress.message}
+                      {autofillProgress.pct ? ` (${Math.round(autofillProgress.pct)}%)` : ''}
+                    </span>
+                  )}
+                </div>
+                {autofillError && (
+                  <p role="alert" className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {autofillError}
+                  </p>
+                )}
+
+                {autofill && (
+                  <div className="mt-4 space-y-3 text-xs">
+                    {autofill.dokumen.length > 0 && (
+                      <ul className="space-y-1 text-slate-700 dark:text-slate-200">
+                        {autofill.dokumen.map((d, i) => {
+                          const scan = ringkasHalaman(d.halaman_scan)
+                          return (
+                            <li key={`${d.filename}-${i}`}>
+                              <span className="font-semibold">{d.filename}</span>
+                              {d.peran ? ` (${String(d.peran).replace(/_/g, ' ')})` : ''}
+                              {d.terbaca === false ? `, tidak terbaca${d.skip_reason ? `: ${d.skip_reason}` : ''}` : ''}
+                              {scan && (
+                                <span className="ml-1 font-medium text-amber-600 dark:text-amber-400">
+                                  halaman {scan} scan, perlu dibaca manual
+                                </span>
+                              )}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                    {autofill.issues.length > 0 && (
+                      <ul className="list-disc space-y-0.5 pl-5 text-amber-700 dark:text-amber-300">
+                        {autofill.issues.map((m, i) => (
+                          <li key={i}>{m}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <hr className="border-slate-100" />
@@ -410,6 +830,46 @@ export default function AmandemenPage() {
               2. Pokok-Pokok Kontrak & Identitas Para Pihak
             </h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {!isTemplate && (
+                <fieldset className="sm:col-span-2">
+                  <legend className="mb-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    Jenis Amandemen <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </legend>
+                  <div className="flex flex-wrap gap-4">
+                    {JENIS_OPTIONS.map((o) => (
+                      <label key={o.value} className="inline-flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          name="jenis_amandemen"
+                          checked={jenisDipilih.includes(o.value)}
+                          onChange={() => toggleJenis(o.value)}
+                        />
+                        {o.label}
+                      </label>
+                    ))}
+                  </div>
+                  {autofill?.jenis?.otomatis && (
+                    <p className="mt-1.5 text-xs text-slate-500">
+                      Terisi otomatis
+                      {autofill.jenis.sumber?.filename
+                        ? ` dari ${autofill.jenis.sumber.filename}${autofill.jenis.sumber.halaman ? ` hal. ${autofill.jenis.sumber.halaman}` : ''}`
+                        : ''}
+                      , mohon dicek.
+                    </p>
+                  )}
+                  {autofill?.jenis && !autofill.jenis.otomatis && jenisDipilih.length === 0 && (
+                    <p className="mt-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                      Jenis tidak dapat ditentukan dari dokumen; pilih minimal satu jenis.
+                    </p>
+                  )}
+                  {jenisDipilih.length === 0 && (
+                    <p className="mt-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                      Pilih minimal satu jenis amandemen.
+                    </p>
+                  )}
+                </fieldset>
+              )}
+
               <div>
                 <label
                   htmlFor="amd-level"
@@ -420,15 +880,28 @@ export default function AmandemenPage() {
                 <select
                   id="amd-level"
                   name="amendment_level"
-                  value={form.amendment_level}
-                  onChange={(e) => setField('amendment_level', e.target.value)}
+                  value={levelInfo && form.level_auto && levelInfo.bisa_otomatis ? AUTO_LEVEL : form.amendment_level}
+                  onChange={(e) => handleLevelChange(e.target.value)}
                   className="input-field"
                 >
-                  <option value="Amendemen I">Amendemen I</option>
-                  <option value="Amendemen II">Amendemen II</option>
-                  <option value="Amendemen III">Amendemen III</option>
-                  <option value="Amendemen IV">Amendemen IV</option>
+                  {levelInfo && (
+                    <option value={AUTO_LEVEL} disabled={!levelInfo.bisa_otomatis || !levelInfo.label}>
+                      {levelInfo.bisa_otomatis && levelInfo.label
+                        ? `Otomatis — ${levelInfo.label}${levelInfo.sumber ? ` (${levelInfo.sumber})` : ''}`
+                        : 'Otomatis — tidak dapat ditentukan, pilih manual'}
+                    </option>
+                  )}
+                  {!form.amendment_level && <option value="">Pilih tingkat…</option>}
+                  {form.amendment_level && !LEVEL_OPTIONS.includes(form.amendment_level) && (
+                    <option value={form.amendment_level}>{form.amendment_level}</option>
+                  )}
+                  {LEVEL_OPTIONS.map((lv) => (
+                    <option key={lv} value={lv}>
+                      {lv}
+                    </option>
+                  ))}
                 </select>
+                {badge('amendment_level')}
               </div>
 
               <div>
@@ -447,6 +920,7 @@ export default function AmandemenPage() {
                   required
                   className="input-field"
                 />
+{badge('contract_ref')}
               </div>
 
               <div>
@@ -465,6 +939,7 @@ export default function AmandemenPage() {
                   required
                   className="input-field"
                 />
+{badge('contract_date')}
               </div>
 
               <div>
@@ -482,6 +957,7 @@ export default function AmandemenPage() {
                   placeholder="cth. 02 Desember 2025 (kosongkan untuk hari ini)"
                   className="input-field"
                 />
+{badge('tanggal_amendemen')}
               </div>
 
               <div className="sm:col-span-2">
@@ -500,6 +976,7 @@ export default function AmandemenPage() {
                   required
                   className="input-field"
                 />
+{badge('project_name')}
               </div>
 
               <div>
@@ -517,6 +994,7 @@ export default function AmandemenPage() {
                   placeholder="Nama pejabat berwenang"
                   className="input-field"
                 />
+{badge('company_rep_name')}
               </div>
 
               <div>
@@ -534,6 +1012,7 @@ export default function AmandemenPage() {
                   placeholder="Jabatan"
                   className="input-field"
                 />
+{badge('company_rep_title')}
               </div>
 
               <div>
@@ -552,6 +1031,7 @@ export default function AmandemenPage() {
                   required
                   className="input-field"
                 />
+{badge('contractor_name')}
               </div>
 
               <div>
@@ -569,6 +1049,7 @@ export default function AmandemenPage() {
                   placeholder="Nama direktur / pejabat kontraktor"
                   className="input-field"
                 />
+{badge('contractor_rep_name')}
               </div>
             </div>
           </div>
@@ -600,6 +1081,7 @@ export default function AmandemenPage() {
                   required
                   className="input-field"
                 />
+{badge('nilai_pekerjaan_baru')}
                 <p className="mt-1.5 text-xs text-slate-500">
                   Format:{' '}
                   <strong className="text-slate-800 dark:text-slate-200">
@@ -624,6 +1106,7 @@ export default function AmandemenPage() {
                   placeholder="cth. 04 September 2025"
                   className="input-field"
                 />
+{badge('tanggal_berlaku_amendemen')}
               </div>
             </div>
           </div>
@@ -650,6 +1133,7 @@ export default function AmandemenPage() {
                   required
                   className="input-field"
                 />
+{badge('mpp_hari')}
               </div>
               <div>
                 <label htmlFor="amd-mpl" className="mb-1.5 block text-sm font-semibold text-slate-700">
@@ -664,6 +1148,7 @@ export default function AmandemenPage() {
                   required
                   className="input-field"
                 />
+{badge('mpl_hari')}
               </div>
               <div>
                 <label htmlFor="amd-mpa" className="mb-1.5 block text-sm font-semibold text-slate-700">
@@ -678,8 +1163,109 @@ export default function AmandemenPage() {
                   required
                   className="input-field"
                 />
+{badge('mpa_hari')}
               </div>
             </div>
+
+            {!isTemplate && (
+              <div className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="amd-mulai" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                      Tanggal Mulai Pekerjaan
+                    </label>
+                    <input
+                      id="amd-mulai"
+                      name="tanggal_mulai_pekerjaan"
+                      value={form.tanggal_mulai_pekerjaan ?? ''}
+                      onChange={(e) => setField('tanggal_mulai_pekerjaan', e.target.value)}
+                      placeholder="cth. 03 Desember 2024"
+                      className="input-field"
+                    />
+{badge('tanggal_mulai_pekerjaan')}
+                  </div>
+                  <div>
+                    <label htmlFor="amd-mpl-awal" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                      MPL Awal (Hari)
+                    </label>
+                    <input
+                      id="amd-mpl-awal"
+                      name="mpl_awal_hari"
+                      type="number"
+                      min="0"
+                      value={form.mpl_awal_hari ?? ''}
+                      onChange={(e) => setField('mpl_awal_hari', e.target.value)}
+                      className="input-field"
+                    />
+{badge('mpl_awal_hari')}
+                  </div>
+                  <div>
+                    <label htmlFor="amd-tambah-hari" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                      Tambahan Hari
+                    </label>
+                    <input
+                      id="amd-tambah-hari"
+                      name="tambahan_hari"
+                      type="number"
+                      min="0"
+                      value={form.tambahan_hari ?? ''}
+                      onChange={(e) => setField('tambahan_hari', e.target.value)}
+                      className="input-field"
+                    />
+{badge('tambahan_hari')}
+                  </div>
+                  <div>
+                    <label htmlFor="amd-mp-hari" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                      Masa Pemeliharaan (Hari)
+                    </label>
+                    <input
+                      id="amd-mp-hari"
+                      name="masa_pemeliharaan_hari"
+                      type="number"
+                      min="0"
+                      value={form.masa_pemeliharaan_hari ?? ''}
+                      onChange={(e) => setField('masa_pemeliharaan_hari', e.target.value)}
+                      className="input-field"
+                    />
+{badge('masa_pemeliharaan_hari')}
+                  </div>
+                  <div>
+                    <label htmlFor="amd-durasi-kontrak" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                      Masa Berlaku Kontrak setelah MPP dan MP (Hari)
+                    </label>
+                    <input
+                      id="amd-durasi-kontrak"
+                      name="durasi_kontrak_hari"
+                      type="number"
+                      min="0"
+                      value={form.durasi_kontrak_hari ?? ''}
+                      onChange={(e) => setField('durasi_kontrak_hari', e.target.value)}
+                      className="input-field"
+                    />
+{badge('durasi_kontrak_hari')}
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleHitungWaktu}
+                    disabled={hitungBusy}
+                    className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700"
+                  >
+                    {hitungBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                    Hitung ulang tanggal
+                  </button>
+                  <span className="text-xs text-slate-500">
+                    Mengisi MPL, MPP, tanggal MPL/MPA, tanggal berlaku, dan tanggal akhir kontrak.
+                  </span>
+                </div>
+                {hitungError && (
+                  <p role="alert" className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">
+                    {hitungError}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
@@ -697,6 +1283,7 @@ export default function AmandemenPage() {
                   placeholder="cth. 01 April 2026"
                   className="input-field"
                 />
+{badge('mpl_tanggal')}
               </div>
               <div>
                 <label
@@ -713,6 +1300,7 @@ export default function AmandemenPage() {
                   placeholder="cth. 30 Juni 2026"
                   className="input-field"
                 />
+{badge('mpa_tanggal')}
               </div>
               <div>
                 <label
@@ -729,6 +1317,7 @@ export default function AmandemenPage() {
                   placeholder="cth. 25 Juni 2027"
                   className="input-field"
                 />
+{badge('tanggal_akhir_kontrak')}
               </div>
               <div>
                 <label
@@ -745,6 +1334,7 @@ export default function AmandemenPage() {
                   placeholder="SP3MK-007/PND900000/2024-S0"
                   className="input-field"
                 />
+{badge('nomor_sp3mk')}
               </div>
               <div className="sm:col-span-2">
                 <label
@@ -761,6 +1351,7 @@ export default function AmandemenPage() {
                   placeholder="14 Maret 2024"
                   className="input-field"
                 />
+{badge('tanggal_sp3mk')}
               </div>
             </div>
           </div>
@@ -789,6 +1380,7 @@ export default function AmandemenPage() {
                 onChange={(e) => setField('lingkup_pekerjaan', e.target.value)}
                 className="input-field"
               />
+{badge('lingkup_pekerjaan')}
               <p className="mt-1.5 text-xs text-slate-500">
                 Klausul ruang lingkup pekerjaan utama pada Pokok-Pokok Kontrak / Lampiran B-I.
               </p>
@@ -810,6 +1402,7 @@ export default function AmandemenPage() {
                 placeholder="Kosongkan jika tidak ada penambahan lingkup pekerjaan"
                 className="input-field"
               />
+{badge('tambahan_pekerjaan')}
               <p className="mt-1.5 text-xs text-slate-500">
                 Kosongkan jika tidak ada penambahan ruang lingkup pekerjaan.
               </p>
@@ -830,6 +1423,7 @@ export default function AmandemenPage() {
                 onChange={(e) => setField('dasar_dokumen_text', e.target.value)}
                 className="input-field"
               />
+{badge('dasar_dokumen')}
               <p className="mt-1.5 text-xs text-slate-500">
                 Daftar surat penawaran kontraktor, notulen war room, risalah rapat pembahasan, dan
                 berita acara klarifikasi/negosiasi.
@@ -838,6 +1432,15 @@ export default function AmandemenPage() {
           </div>
 
           <div>
+            {tampilkanNilaiWarning && (
+              <div
+                role="alert"
+                className="mb-3 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{autofill?.peringatan || PERINGATAN_NILAI}</span>
+              </div>
+            )}
             <button
               type="submit"
               disabled={generating || !formComplete}
@@ -880,6 +1483,14 @@ export default function AmandemenPage() {
             <p className="mt-2 max-w-lg text-sm text-slate-500 dark:text-slate-400">
               Paket amandemen kontrak lengkap telah digenerate sesuai standar format resmi Pertamina Patra Niaga.
             </p>
+            {result.peringatan && (
+              <p
+                role="alert"
+                className="mt-3 max-w-lg rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300"
+              >
+                {result.peringatan}
+              </p>
+            )}
           </div>
 
           <div className="mx-auto max-w-xl rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
