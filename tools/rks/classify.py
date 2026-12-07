@@ -57,3 +57,11 @@ def classify_jenis_pengadaan(judul: str) -> dict:
             if name.casefold() in low:
                 return {"jenis": name, "metode": "llm", "alasan": alasan}
     return {"jenis": "Jasa", "metode": "default", "alasan": alasan + "; dipilih Jasa sebagai nilai awal, mohon periksa"}
+
+
+def classify_sub_jenis(judul: str) -> dict:
+    """{"sub_jenis": <enum §3.3>, "metode": "aturan"|"llm"|"default", "alasan": str}
+    Urutan: taxonomy.sub_jenis_dari_profil -> classify_jenis_pengadaan()=="Barang" -> "barang"
+    -> LLM (llm.complete, pilih tepat satu enum) -> default "konstruksi" (metode "default").
+    Stub P0; diisi Paket C (kontrak-01 §5.3)."""
+    raise NotImplementedError

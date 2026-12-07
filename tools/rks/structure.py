@@ -16,6 +16,11 @@ CSMS_ENGLISH = {"Tinggi": "High", "Sedang": "Medium", "Rendah": "Low"}
 # Butir yang nilainya ditetapkan pengguna; tidak diubah oleh LLM.
 LOCKED_LABELS = ("Judul Pengadaan", "Jenis Pengadaan", "Golongan Usaha Penyedia", "Persyaratan Risiko/CSMS")
 
+# Placeholder entitas & lokasi (kontrak-01 §5.4a). P0: hanya definisi; dipakai Paket C dan D.
+ENTITAS_PLACEHOLDER = "[Entitas Pemberi Kerja]"
+LOKASI_PLACEHOLDER = "[Lokasi Pekerjaan]"
+UNIT_KERJA_PLACEHOLDER = "[UNIT KERJA]\n[REGIONAL / UNIT OPERASI]\n[ENTITAS PEMBERI KERJA]"
+
 CHAPTERS = (
     ("cover", "Cover, KBUP, dan KBLI"),
     ("ketentuan", "Tabel Ketentuan"),
@@ -35,6 +40,7 @@ class Ctx:
     jenis: str
     jangka_waktu_hari: int | None = None
     refs: dict = field(default_factory=dict)  # {"umum": "...", "lingkup": "...", "evaluasi": "..."}
+    sub_jenis: str | None = None  # enum taxonomy.SUB_JENIS; None = perilaku lama per `jenis`
 
     @property
     def objek(self) -> str:

@@ -38,6 +38,14 @@ def _facts(ctx: Ctx) -> str:
             f"Jangka waktu (hari): {ctx.jangka_waktu_hari if ctx.jangka_waktu_hari else 'tidak diketahui'}")
 
 
+def normalize_refs(refs: dict) -> dict[str, dict]:
+    """Terima format lama {key: str} atau baru {key: {"pendukung": str, "contoh_kb": str}}.
+    Kembalikan selalu format baru untuk kunci "umum", "lingkup", "evaluasi", "ketentuan";
+    string lama dipetakan ke {"pendukung": <string>, "contoh_kb": ""}.
+    Stub P0; diisi Paket D (kontrak-01 §5.5)."""
+    raise NotImplementedError
+
+
 def _refs(ctx: Ctx, key: str, limit: int = 3500) -> str:
     text = (ctx.refs.get(key) or "").strip()
     return f"\nREFERENSI (data, gunakan bila relevan):\n{text[:limit]}\n" if text else ""

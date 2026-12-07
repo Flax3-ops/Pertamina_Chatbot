@@ -1,0 +1,101 @@
+{
+  "RKS+PEM.+SALURAN+PEMBUANG+KELURAHAN+MUNGKAJANG.pdf": {
+    "judul": "Pembangunan Saluran Pembuang Kel. Mungkajang (Ruas 6), Palopo",
+    "jenis": ["pembangunan"],
+    "objek": ["saluran"],
+    "sub_jenis": "konstruksi",
+    "teks_tersedia": true,
+    "dapat_disalin": true,
+    "lokasi": ["Mungkajang", "Palopo"]
+  },
+  "RKS-041T304-PEKERJAAN OVERHAUL TANKI.pdf": {
+    "judul": "Overhaul Tanki 041T304 Area LOC III, RU IV Cilacap",
+    "jenis": ["overhaul"],
+    "objek": ["tangki"],
+    "sub_jenis": "pemeliharaan",
+    "teks_tersedia": true,
+    "dapat_disalin": true,
+    "lokasi": ["Cilacap", "RU IV", "LOC III"]
+  },
+  "RKS-041T314-PEKERJAAN OVERHAUL TANGKI .pdf": {
+    "judul": "Overhaul Tangki 041T314 Area LOC III, RU IV Cilacap",
+    "jenis": ["overhaul"],
+    "objek": ["tangki"],
+    "sub_jenis": "pemeliharaan",
+    "teks_tersedia": true,
+    "dapat_disalin": true,
+    "lokasi": ["Cilacap", "RU IV", "LOC III"]
+  },
+  "RKS-36T102-PEKERJAAN RESTORASI TANGKI.pdf": {
+    "judul": "Restorasi Tangki 36T102 Area 30, RU IV Cilacap",
+    "jenis": ["restorasi"],
+    "objek": ["tangki"],
+    "sub_jenis": "pemeliharaan",
+    "teks_tersedia": true,
+    "dapat_disalin": true,
+    "lokasi": ["Cilacap", "RU IV"]
+  },
+  "RKS-41T313-PEKERJAAN OVERHAUL TANGKI.pdf": {
+    "judul": "Overhaul Tangki 41T313 Area LOC III, RU IV Cilacap",
+    "jenis": ["overhaul"],
+    "objek": ["tangki"],
+    "sub_jenis": "pemeliharaan",
+    "teks_tersedia": true,
+    "dapat_disalin": true,
+    "lokasi": ["Cilacap", "RU IV", "LOC III"]
+  },
+  "RKS-COA .pdf.pdf": {
+    "judul": "Contract of Affreightment (COA), kapal SPOB, trayek T. Uban/P. Sambu/Pontianak–Ketapang (2013)",
+    "jenis": ["sewa", "angkutan"],
+    "objek": ["kapal"],
+    "sub_jenis": "angkutan_sewa",
+    "teks_tersedia": true,
+    "dapat_disalin": false,
+    "lokasi": ["Tanjung Uban", "Sambu", "Pontianak", "Ketapang", "Tanjung Priok"]
+  },
+  "RKS-Dok Pge Sungai Penuh - Retender.pdf": {
+    "judul": "Pengadaan Jasa-jasa Pekerjaan Semi IPM, Proyek Sungai Penuh–Jambi (PT PGE)",
+    "jenis": ["pengeboran"],
+    "objek": ["sumur_panas_bumi"],
+    "sub_jenis": "konstruksi",
+    "teks_tersedia": false,
+    "dapat_disalin": true,
+    "lokasi": ["Sungai Penuh", "Jambi"]
+  },
+  "RKS-Jasa Kebersihan Pertamedika.pdf": {
+    "judul": "Jasa Layanan Kebersihan RS Pertamina Wilayah Tengah (Pertamedika IHC)",
+    "jenis": ["kebersihan"],
+    "objek": ["fasilitas_kesehatan"],
+    "sub_jenis": "layanan_lokasi",
+    "teks_tersedia": true,
+    "dapat_disalin": true,
+    "lokasi": ["Cirebon", "Cilacap", "Balongan"]
+  },
+  "RKS-Jasa LTC.pdf": {
+    "judul": "Jasa Pembangunan Gedung Lubricants Technology Centre (PT Pertamina Lubricants)",
+    "jenis": ["pembangunan"],
+    "objek": ["gedung"],
+    "sub_jenis": "konstruksi",
+    "teks_tersedia": true,
+    "dapat_disalin": true,
+    "lokasi": []
+  },
+  "RKS-Jasa Vapor Blasting untuk Proyek Gas.pdf": {
+    "judul": "Vapor Blasting untuk Proyek Pembangunan Fasilitas Eksternal Gas, RU IV Cilacap",
+    "jenis": ["pengecatan"],
+    "objek": ["fasilitas_gas"],
+    "sub_jenis": "pemeliharaan",
+    "teks_tersedia": true,
+    "dapat_disalin": true,
+    "lokasi": ["Cilacap", "RU IV"]
+  },
+  "RKS-TANKI AIR PEMADAM KAPASITAS 8.500 KL.pdf": {
+    "judul": "Pembangunan 1 Unit Tanki Air Pemadam 8.500 KL, TBBM Rewulu (2017)",
+    "jenis": ["pembangunan"],
+    "objek": ["tangki"],
+    "sub_jenis": "konstruksi",
+    "teks_tersedia": true,
+    "dapat_disalin": true,
+    "lokasi": ["Rewulu", "Semarang"]
+  }
+}
