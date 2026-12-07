@@ -45,6 +45,10 @@ def current_document(messages):
         name = getattr(message, "name", "")
         if name == "create_rks_document":
             result = payload(message.content)
+            if result.get("status") == "perlu_konfirmasi":
+                # Belum ada dokumen: tidak ada sumber/pdf yang boleh ditampilkan.
+                return {"source": name, "content": "", "title": "Pembuatan RKS",
+                        "source_file": "", "pdf_path": None, "rks_result": result}
             source = result.get("source") or {}
             title = source.get("filename", "Pembuatan RKS")
             return {"source": name, "content": "", "title": title,

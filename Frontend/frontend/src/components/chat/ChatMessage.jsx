@@ -15,6 +15,7 @@ import {
   Bot,
   Download,
 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { apiUrl } from "../../services/api";
 
 // ── Tool Call Card ────────────────────────────────────────────────────────────
@@ -24,6 +25,7 @@ const TOOL_ICONS = {
   fetch_full_documents: FileText,
   fetch_relevant_documents: FileText,
   create_rks_document: FileText,
+  prepare_rks_compose_link: FileText,
   convert_pdf_to_docx: FileText,
   generate_amendment_document: Wrench,
 };
@@ -33,6 +35,7 @@ const TOOL_LABELS = {
   fetch_full_documents: "Ambil Dokumen Lengkap",
   fetch_relevant_documents: "Ambil Dokumen Relevan",
   create_rks_document: "Buat Dokumen RKS",
+  prepare_rks_compose_link: "Siapkan Form RKS",
   convert_pdf_to_docx: "Konversi ke DOCX",
   generate_amendment_document: "Buat Dokumen Amandemen",
 };
@@ -171,6 +174,39 @@ function FileDownloadCard({ file }) {
   );
 }
 
+// ── RKS Compose Link Card (navigasi internal, bukan unduhan) ──────────────────
+
+function isRksPageUrl(url) {
+  return typeof url === "string" && url.startsWith("/generate-rks");
+}
+
+function RksLinkCard({ link }) {
+  return (
+    <div className="surface-card flex items-center gap-3.5 p-3.5">
+      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100 dark:bg-blue-500/15 dark:text-sky-300 dark:ring-blue-500/30">
+        <FileText size={20} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div
+          className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100"
+          title={link.judul}
+        >
+          {link.judul || "Penyusunan RKS"}
+        </div>
+        <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+          {link.message || "Form Penyusunan RKS sudah disiapkan."}
+        </div>
+      </div>
+      <Link
+        to={link.url}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+      >
+        <span>Buka Penyusunan RKS</span>
+      </Link>
+    </div>
+  );
+}
+
 // ── Helper to extract generated files from tool calls and markdown ────────────
 
 const DOC_GEN_TOOLS = new Set([
@@ -178,6 +214,27 @@ const DOC_GEN_TOOLS = new Set([
   "create_rks_document",
   "generate_amendment_document",
 ]);
+
+function extractRksLinks(tool_calls = []) {
+  const links = [];
+  for (const tc of tool_calls) {
+    if (tc.name !== "prepare_rks_compose_link" || !tc.output || tc.status === "error") continue;
+    let parsed = null;
+    if (typeof tc.output === "object") {
+      parsed = tc.output;
+    } else if (typeof tc.output === "string") {
+      try {
+        parsed = JSON.parse(tc.output);
+      } catch {
+        parsed = null;
+      }
+    }
+    if (parsed && parsed.status === "siap_disusun" && isRksPageUrl(parsed.rks_page_url)) {
+      links.push({ url: parsed.rks_page_url, judul: parsed.judul, message: parsed.message });
+    }
+  }
+  return links;
+}
 
 function extractDownloadableFiles(tool_calls = [], content = "") {
   const files = [];
@@ -223,6 +280,10 @@ function extractDownloadableFiles(tool_calls = [], content = "") {
 
     if (parsed) {
       if (parsed.status === "gagal" || parsed.status === "error" || parsed.error) {
+        continue;
+      }
+      // Usulan belum berupa dokumen; tautan form RKS bukan unduhan.
+      if (parsed.status === "perlu_konfirmasi" || parsed.status === "siap_disusun") {
         continue;
       }
 
@@ -321,6 +382,7 @@ export default function ChatMessage({ message }) {
   const downloadableFiles = isAI
     ? extractDownloadableFiles(tool_calls, content)
     : [];
+  const rksLinks = isAI ? extractRksLinks(tool_calls) : [];
 
   return (
     <div className={`fade-in flex items-start gap-3 ${isHuman ? "flex-row-reverse" : ""}`}>
@@ -354,6 +416,15 @@ export default function ChatMessage({ message }) {
           </div>
         )}
 
+        {/* RKS compose link cards (internal navigation) */}
+        {rksLinks.length > 0 && (
+          <div className="space-y-2">
+            {rksLinks.map((link, i) => (
+              <RksLinkCard key={i} link={link} />
+            ))}
+          </div>
+        )}
+
         {/* Message text */}
         {content && (
           <div
@@ -372,6 +443,16 @@ export default function ChatMessage({ message }) {
                   remarkPlugins={[remarkGfm]}
                   components={{
                     a: ({ node, href, children, ...props }) => {
+                      if (isRksPageUrl(href)) {
+                        return (
+                          <Link
+                            to={href}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 no-underline transition-colors hover:bg-blue-100 dark:bg-blue-500/15 dark:text-sky-300 dark:hover:bg-blue-500/25"
+                          >
+                            <span>{children}</span>
+                          </Link>
+                        );
+                      }
                       const isDownload =
                         href &&
                         (href.startsWith("/api/") ||
