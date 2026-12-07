@@ -25,6 +25,20 @@ def no_llm(prompt, **kwargs):
     return None
 
 
+KB_TIDAK_ADA = {"kelas": "tidak_ada", "tingkat": None, "sumber": None, "kandidat": [], "ditolak": [],
+                "judul_terbaca": {"jenis": [], "objek": [], "kode_aset": [], "sub_jenis": None},
+                "alasan": "Belum ada RKS di knowledge base yang sesuai."}
+
+
+def kb_mirip(filename="RKS-contoh-sintetis.pdf"):
+    return {"kelas": "mirip_sebagian", "tingkat": 3, "kandidat": [],
+            "ditolak": [{"filename": "scan.pdf", "alasan": "tanpa lapisan teks"}],
+            "judul_terbaca": {"jenis": [], "objek": ["tangki"], "kode_aset": [], "sub_jenis": "pemeliharaan"},
+            "sumber": {"source_id": "x1", "filename": filename, "judul": "Judul Contoh", "jenis": ["overhaul"],
+                       "objek": ["tangki"], "sub_jenis": "pemeliharaan"},
+            "alasan": "Objek dan kelompok pekerjaan sama; RKS dipakai sebagai contoh."}
+
+
 class ClassifyTest(unittest.TestCase):
     def test_judul_barang_jasa_gabungan(self):
         cases = {
@@ -56,7 +70,7 @@ class ComposeBase(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.out = Path(self.temp.name) / "rks"
         self.out.mkdir()
-        for target, value in (("tools.rks.llm.complete", no_llm), ("tools.rks.compose._kb_search", lambda *a, **k: [])):
+        for target, value in (("tools.rks.llm.complete", no_llm), ("tools.rks.compose.match_kb", lambda *a, **k: KB_TIDAK_ADA)):
             patcher = patch(target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -158,7 +172,7 @@ class ComposeTest(ComposeBase):
         m = self.compose("Pengadaan Jasa Overhaul Tangki 420 hari kalender")
         paket = m["paket"]
         self.assertEqual({"paket_version", "judul", "kualifikasi_csms", "golongan_usaha", "jenis_pengadaan",
-                          "ruang_lingkup", "jangka_waktu_hari", "sumber"}, set(paket))
+                          "ruang_lingkup", "jangka_waktu_hari", "sub_jenis", "sumber"}, set(paket))
         self.assertEqual(1, paket["paket_version"])
         self.assertEqual("Pengadaan Jasa Overhaul Tangki 420 hari kalender", paket["judul"])
         self.assertEqual(("Tinggi", "Besar", "Jasa"),
@@ -213,22 +227,130 @@ class ComposeTest(ComposeBase):
 
     def test_kb_dipakai_sebagai_referensi_prompt(self):
         seen = []
-        hits = [{"title": "RKS-acuan.pdf", "page": 3, "content": "Isi acuan sintetis tentang tangki.", "relevance_score": 0.8}]
+        contoh = {"umum": "Umum sintetis acuan.", "lingkup": "Isi acuan sintetis tentang tangki.",
+                  "evaluasi": "", "ketentuan": ""}
 
         def fake(prompt, **kw):
             seen.append(prompt)
             return None
-        with patch("tools.rks.compose._kb_search", lambda *a, **k: hits), patch.object(llm, "complete", fake):
-            m = self.compose()
-        self.assertTrue(any("Isi acuan sintetis" in p for p in seen))
-        self.assertEqual("RKS-acuan.pdf", m["evidence"][0]["sources"][0]["filename"])
+        with patch("tools.rks.compose.match_kb", lambda *a, **k: kb_mirip()), \
+                patch("tools.rks.compose.contoh_refs", lambda *a, **k: contoh), \
+                patch.object(llm, "complete", fake):
+            m = self.compose(support_files=[("kak.txt", b"Lingkup pekerjaan pada KAK sintetis.")])
+        hit = [p for p in seen if "Isi acuan sintetis" in p]
+        self.assertTrue(hit)
+        for p in hit:
+            self.assertIn("CONTOH RKS LAIN", p)
+            if "KAK/TOR DAN DOKUMEN PENDUKUNG" in p:
+                self.assertLess(p.index("KAK/TOR DAN DOKUMEN PENDUKUNG"), p.index("CONTOH RKS LAIN"))
+        self.assertEqual("RKS-contoh-sintetis.pdf", m["evidence"][0]["sources"][0]["filename"])
+        self.assertEqual("contoh dipakai", m["evidence"][0]["status"])
+        self.assertTrue(m["label_sumber"].startswith("Disusun AI dengan contoh: "))
 
-    def test_kb_gagal_tidak_menggagalkan(self):
+    def test_contoh_refs_gagal_tidak_menggagalkan(self):
         def boom(*a, **k):
-            raise RuntimeError("db mati")
-        with patch("rag.vector_store.fetch_relevant_documents", SimpleNamespace(invoke=boom)):
-            from tools.rks.compose import _kb_search
-            self.assertEqual([], _kb_search("x"))
+            raise RuntimeError("berkas hilang")
+        with patch("tools.rks.compose.match_kb", lambda *a, **k: kb_mirip()), \
+                patch("tools.rks.compose.contoh_refs", boom):
+            m = self.compose()
+        self.assertEqual("Disusun AI tanpa acuan KB", m["label_sumber"])
+        self.assertEqual("tanpa contoh KB", m["evidence"][0]["status"])
+        self.assertEqual([k for k, _ in CHAPTERS], [b["id"] for b in m["bab_status"]])
+
+    def test_tidak_ada_tanpa_contoh_dan_label_tidak_di_docx(self):
+        seen = []
+
+        def fake(prompt, **kw):
+            seen.append(prompt)
+            return None
+        with patch("tools.rks.compose.contoh_refs") as cr, patch.object(llm, "complete", fake):
+            m = self.compose()
+        cr.assert_not_called()
+        self.assertFalse(any("CONTOH RKS LAIN" in p for p in seen))
+        self.assertEqual("Disusun AI tanpa acuan KB", m["label_sumber"])
+        self.assertEqual("tanpa contoh KB", m["evidence"][0]["status"])
+        self.assertNotIn("label_sumber", m["content"])
+        manifest = json.loads((self.out / m["artifact_id"] / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual("Disusun AI tanpa acuan KB", manifest["label_sumber"])
+        doc = Document(self.out / m["artifact_id"] / "RKS.docx")
+        text = "\n".join(p.text for p in doc.paragraphs) + "\n".join(
+            c.text for t in doc.tables for r in t.rows for c in r.cells)
+        self.assertNotIn("Disusun AI", text)
+
+    def test_mirip_sebagian_memanggil_contoh_refs_sekali(self):
+        src = kb_mirip()
+        with patch("tools.rks.compose.match_kb", lambda *a, **k: src), \
+                patch("tools.rks.compose.contoh_refs", return_value={"umum": "u", "lingkup": "l", "evaluasi": "e",
+                                                                     "ketentuan": "k"}) as cr:
+            m = self.compose()
+        cr.assert_called_once_with(src["sumber"])
+        self.assertEqual("Disusun AI dengan contoh: RKS-contoh-sintetis", m["label_sumber"])
+        self.assertEqual(src, m["kb_match"])
+        self.assertEqual(src["ditolak"], m["evidence"][0]["ditolak"])
+
+    def test_use_kb_false_sama_dengan_tidak_ada(self):
+        with patch("tools.rks.compose.match_kb", lambda *a, **k: kb_mirip()), \
+                patch("tools.rks.compose.contoh_refs") as cr:
+            m = self.compose(use_kb=False)
+        cr.assert_not_called()
+        self.assertEqual("KB dinonaktifkan", m["evidence"][0]["status"])
+        self.assertEqual("Disusun AI tanpa acuan KB", m["label_sumber"])
+
+    def test_penjaga_kebocoran_dipanggil_dan_issue_masuk_manifest(self):
+        contoh = {"umum": "Tangki 041T314 di Cilacap", "lingkup": "", "evaluasi": "", "ketentuan": ""}
+        calls = []
+        real = compose.guard_leakage
+
+        def spy(*a, **k):
+            calls.append(a)
+            content, issues = real(*a, **k)
+            return content, issues + [{"page": None, "message": "issue uji kebocoran"}]
+        with patch("tools.rks.compose.match_kb", lambda *a, **k: kb_mirip()), \
+                patch("tools.rks.compose.contoh_refs", lambda *a, **k: contoh), \
+                patch("tools.rks.compose.guard_leakage", spy):
+            m = self.compose()
+        self.assertEqual(1, len(calls))
+        self.assertIn("041T314", calls[0][1])
+        self.assertIn("issue uji kebocoran", [i["message"] for i in m["issues"]])
+        self.assertIn("issue uji kebocoran", [i["message"] for i in get_document(m["artifact_id"], self.out)["issues"]])
+
+    def test_manifest_dan_context_memuat_field_baru(self):
+        m = self.compose("Jasa Katering Karyawan Kantor Pusat 12 bulan")
+        self.assertEqual("layanan_lokasi", m["sub_jenis"])
+        self.assertEqual("layanan_lokasi", m["paket"]["sub_jenis"])
+        self.assertEqual("tidak_ada", m["kb_match"]["kelas"])
+        self.assertEqual("Disusun AI tanpa acuan KB", m["label_sumber"])
+        ctx = json.loads((self.out / m["artifact_id"] / "context.json").read_text(encoding="utf-8"))
+        self.assertEqual({"refs", "sub_jenis", "label_sumber"}, set(ctx))
+        self.assertEqual("layanan_lokasi", ctx["sub_jenis"])
+        self.assertEqual({"umum", "lingkup", "evaluasi", "ketentuan"}, set(ctx["refs"]))
+        for item in ctx["refs"].values():
+            self.assertEqual({"pendukung", "contoh_kb"}, set(item))
+        self.assertIn("Standar Tingkat Layanan (SLA)", [s["judul"] for s in m["content"]["lampiran_ii"]["subbab"]])
+
+    def test_sub_jenis_ti_fallback_memakai_cabang_ti(self):
+        m = self.compose("Pengembangan Aplikasi Sistem Informasi Manajemen Aset")
+        self.assertEqual("ti", m["sub_jenis"])
+        blob = json.dumps([m["content"]["lampiran_ii"]["tabel_teknis"], m["content"]["lampiran_iii"]],
+                          ensure_ascii=False).lower()
+        for kata in ("ptw", "site engineer"):
+            self.assertNotIn(kata, blob)
+
+    def test_dokumen_pendukung_masuk_blok_pendukung(self):
+        seen = []
+
+        def fake(prompt, **kw):
+            seen.append(prompt)
+            return None
+        with patch.object(llm, "complete", fake):
+            self.compose(support_files=[("kak.txt", b"Ruang lingkup: pekerjaan di lokasi Fiktif Raya.")])
+        self.assertTrue(any("KAK/TOR DAN DOKUMEN PENDUKUNG" in p and "Fiktif Raya" in p for p in seen))
+
+    def test_alur_penyusunan_tanpa_pgvector(self):
+        import inspect
+        self.assertFalse(hasattr(compose, "collect_refs"))
+        self.assertNotIn("vector_store", inspect.getsource(compose))
+        self.assertNotIn("fetch_relevant_documents", inspect.getsource(compose))
 
 
 class ReviseTest(ComposeBase):
