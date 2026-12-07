@@ -185,7 +185,6 @@ class PerluKonfirmasiSchemaTest(unittest.TestCase):
 
 
 class PrepareComposeLinkSchemaTest(unittest.TestCase):
-    @unittest.expectedFailure  # TODO(merge G): hapus
     def test_bentuk_hasil_prepare_rks_compose_link(self):
         import agent
         raw = agent.prepare_rks_compose_link.func(judul="Sewa Kendaraan Operasional 24 Bulan",
