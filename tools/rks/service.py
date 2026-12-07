@@ -11,6 +11,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .catalog import DATA_DIR, ROOT, list_sources, search_sources, public_source
+from .kb_match import match_kb
 from .text_extraction import extract_text_document
 from .document import render_document
 from .preview import finalize_and_preview
@@ -61,28 +62,39 @@ def _general_template(query: str, output_dir: Path, render_preview: bool) -> dic
         return failure
 
 
+def _perlu_konfirmasi(query: str, kb_match: dict) -> dict:
+    """Payload kontrak-01 §6.2: tidak ada folder/artifact; penyusunan lewat halaman Penyusunan RKS."""
+    from .usulan import usulan_paket
+    usulan = usulan_paket(query)
+    return {"status": "perlu_konfirmasi", "mode": "perlu konfirmasi", "request_query": query,
+            "kb_match": kb_match, "usulan": usulan,
+            "message": ("Belum ada RKS acuan yang sama persis di knowledge base. Konfirmasi kualifikasi CSMS "
+                        "dan golongan usaha, lalu susun RKS dengan AI di halaman Penyusunan RKS "
+                        "(unggah KAK/TOR bila ada).")}
+
+
 def create_document(query: str, source_id: str = "", *, data_dir: Path = DATA_DIR,
                     output_dir: Path = OUTPUT_DIR, render_preview: bool = True) -> dict:
-    candidates = search_sources(query, data_dir)
+    kb_match = None
     if source_id:
         # Explicit selection must still be a catalog source, never an arbitrary
         # client-supplied path or a fuzzy fallback to an unrelated PDF.
         source = next((x for x in list_sources(data_dir) if x["source_id"] == source_id), None)
         if source is None:
             return {"status": "gagal", "message": "Sumber tidak ditemukan atau telah berubah. Cari ulang RKS acuan."}
-    elif not candidates:
-        # A relevant passage can rescue a source whose filename is uninformative.
-        catalog = list_sources(data_dir)
-        rescue = search_evidence(query, catalog, top_k=1)
-        top = rescue["results"][0] if rescue["results"] else None
-        source = next((s for s in catalog if top and s["source_id"] == top["source_id"]), None)
-        if source is None:
-            return _general_template(query, output_dir, render_preview)
-        source = {**source, "match_score": top["score"], "score": top["score"],
-                  "matched_terms": top["matched_terms"]}
+        candidates = search_sources(query, data_dir)
+        alternatives = [public_source(x) for x in candidates if x["source_id"] != source["source_id"]]
+        kb_match = match_kb(query, data_dir)
     else:
-        source = candidates[0]
-    alternatives = [public_source(x) for x in candidates if x["source_id"] != source["source_id"]]
+        kb_match = match_kb(query, data_dir)
+        if kb_match["kelas"] != "cocok_penuh":
+            return _perlu_konfirmasi(query, kb_match)
+        catalog = {x["source_id"]: x for x in list_sources(data_dir)}
+        source = catalog.get(kb_match["sumber"]["source_id"])
+        if source is None:
+            return {"status": "gagal", "message": "Sumber tidak ditemukan atau telah berubah. Cari ulang RKS acuan."}
+        candidates = [catalog[c["source_id"]] for c in kb_match["kandidat"] if c["source_id"] in catalog]
+        alternatives = [public_source(x) for x in candidates]
     artifact_id = uuid4().hex
     folder = output_dir / artifact_id
     folder.mkdir(parents=True)
@@ -137,11 +149,8 @@ def create_document(query: str, source_id: str = "", *, data_dir: Path = DATA_DI
                     if len(set(x.lower() for x in headers)) >= 3:
                         boq_pages.append(page["page"])
         boq_status = "tabel terdeteksi; perlu konfirmasi" if boq_pages else "rujukan saja" if mentions_boq else "tidak ditemukan"
-        tied = any(x.get("match_score") == source.get("match_score") and
-                   x.get("score") == source.get("score") for x in candidates
-                   if x["source_id"] != source["source_id"])
-        selection_note = ("Beberapa sumber memiliki skor sama; sumber pertama dipilih berdasarkan nama berkas. "
-                          "Periksa kecocokan proyek sebelum digunakan." if tied else
+        selection_note = ("Beberapa sumber cocok; sumber pertama dipilih berdasarkan kecocokan lalu nama berkas. "
+                          "Periksa kecocokan proyek sebelum digunakan." if alternatives else
                           "Sumber dengan peringkat tertinggi dipilih otomatis.")
         manifest = {"artifact_id": artifact_id, "pipeline_version": PIPELINE_VERSION,
                     "created_at": _created_at(), "request_query": query,
@@ -161,7 +170,10 @@ def create_document(query: str, source_id: str = "", *, data_dir: Path = DATA_DI
                     "boq_source_locations": [e.get("location") for p in extracted["pages"] for e in p["elements"]
                                              if e["kind"] == "table" and re.search(r"\b(?:boq|volume|qty)\b", e.get("text", ""), re.I)],
                     "boq_note": f"BOQ: {boq_status}. Isi mengikuti sumber; tidak ada item, volume, atau harga yang ditambahkan.",
+                    "label_sumber": f"Disalin dari: {source['filename']}",
                     "message": "Draf tertata dari RKS referensi. Data proyek asal tetap tercantum."}
+        if kb_match is not None:
+            manifest["kb_match"] = kb_match
         if preview.get("available"):
             manifest["pdf_sha256"] = hashlib.sha256(docx.with_suffix(".pdf").read_bytes()).hexdigest()
         (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")

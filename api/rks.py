@@ -12,6 +12,7 @@ from tools.rks.service import (create_document, get_document, artifact_file,
 from tools.rks.retrieval import search_evidence
 from tools.rks import compose as rks_compose
 from tools.rks.classify import classify_jenis_pengadaan
+from tools.rks.kb_match import match_kb
 from tools.rks.revise import revise_rks
 from api import jobs
 
@@ -83,6 +84,19 @@ class ReviseRequest(BaseModel):
 def classify(payload: ClassifyRequest):
     """B4: jenis pengadaan (Barang / Jasa / Barang & Jasa) dari judul."""
     return classify_jenis_pengadaan(payload.judul)
+
+
+class MatchRequest(BaseModel):
+    judul: str = Field(min_length=3, max_length=300)
+
+
+@router.post("/match")
+def match(payload: MatchRequest):
+    """Kelas kecocokan judul dengan KB (kontrak-01 §6.1) + usulan paket (§5.3). Sinkron."""
+    kb_match = match_kb(payload.judul)
+    from tools.rks.usulan import usulan_paket
+    usulan = usulan_paket(payload.judul)
+    return {"kb_match": kb_match, "usulan": usulan}
 
 
 @router.post("/compose/jobs")

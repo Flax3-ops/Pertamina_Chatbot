@@ -20,6 +20,11 @@ from tools.tender.paket import load_paket as real_load_paket
 JUDUL = "Pengadaan Jasa Perbaikan Tangki Timbun Kapasitas 5.000 KL"
 
 
+KB_TIDAK_ADA = {"kelas": "tidak_ada", "tingkat": None, "sumber": None, "kandidat": [], "ditolak": [],
+                "judul_terbaca": {"jenis": [], "objek": [], "kode_aset": [], "sub_jenis": None},
+                "alasan": "Belum ada RKS di knowledge base yang sesuai."}
+
+
 def _no_llm(prompt, **kwargs):
     return None
 
@@ -34,7 +39,7 @@ class IntegrasiRksTenderTest(unittest.TestCase):
         self.out.mkdir()
         patches = [
             mock.patch("tools.rks.llm.complete", _no_llm),
-            mock.patch("tools.rks.compose._kb_search", lambda *a, **k: []),
+            mock.patch("tools.rks.compose.match_kb", lambda *a, **k: KB_TIDAK_ADA),
             mock.patch("api.main.OUTPUT_DIR", self.out),
             mock.patch("tools.tender.docx.OUTPUT_DIR", self.out),
             mock.patch("api.main.load_paket", lambda aid: real_load_paket(aid, output_dir=self.rks_dir)),

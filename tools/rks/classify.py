@@ -57,3 +57,36 @@ def classify_jenis_pengadaan(judul: str) -> dict:
             if name.casefold() in low:
                 return {"jenis": name, "metode": "llm", "alasan": alasan}
     return {"jenis": "Jasa", "metode": "default", "alasan": alasan + "; dipilih Jasa sebagai nilai awal, mohon periksa"}
+
+
+_SUB_JENIS_DESKRIPSI = (
+    "konstruksi = membangun/memasang fasilitas baru; pemeliharaan = overhaul, perbaikan, restorasi, pengecatan, inspeksi aset yang sudah ada; "
+    "konsultansi = kajian, desain, survei, pengawasan; layanan_lokasi = layanan berulang di lokasi (kebersihan, katering, pengamanan); "
+    "angkutan_sewa = sewa atau angkutan armada/kendaraan/kapal; ti = pengembangan sistem informasi atau perangkat TI; "
+    "barang = pembelian/penyediaan benda."
+)
+
+
+def classify_sub_jenis(judul: str) -> dict:
+    """{"sub_jenis": <enum kontrak 3.3>, "metode": "aturan"|"llm"|"default", "alasan": str}
+    Urutan: taxonomy.sub_jenis_dari_profil -> classify_jenis_pengadaan()=="Barang" -> "barang"
+    -> LLM (llm.complete, pilih tepat satu enum) -> default "konstruksi" (metode "default")."""
+    from . import taxonomy
+
+    judul = judul or ""
+    sub = taxonomy.sub_jenis_dari_profil(taxonomy.profile_text(judul))
+    if sub:
+        return {"sub_jenis": sub, "metode": "aturan", "alasan": "kata penentu pada judul sesuai taksonomi pekerjaan"}
+    if classify_jenis_pengadaan(judul)["jenis"] == "Barang":
+        return {"sub_jenis": "barang", "metode": "aturan", "alasan": "judul memuat objek barang tanpa kegiatan jasa"}
+    answer = llm.complete(
+        "Tentukan kelompok pekerjaan dari judul pengadaan berikut. Pilih tepat satu dari: "
+        + ", ".join(taxonomy.SUB_JENIS) + ".\n" + _SUB_JENIS_DESKRIPSI + f"\nJudul: {judul}\nJawab hanya satu kata.",
+        temperature=0, timeout=30)
+    if answer:
+        low = answer.casefold()
+        for name in sorted(taxonomy.SUB_JENIS, key=len, reverse=True):
+            if re.search(rf"\b{name}\b", low):
+                return {"sub_jenis": name, "metode": "llm", "alasan": "dinilai AI dari judul karena aturan tidak menentukan"}
+    return {"sub_jenis": "konstruksi", "metode": "default",
+            "alasan": "judul tidak memuat kata penentu; dipilih konstruksi sebagai nilai awal, mohon periksa"}

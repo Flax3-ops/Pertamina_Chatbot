@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   FileText,
   CheckCircle2,
@@ -14,7 +14,14 @@ import {
   RotateCcw,
   AlertTriangle,
 } from 'lucide-react'
-import { rksComposeService, rksService, resumeJob, isAbortError, getErrorMessage } from '../services/api'
+import {
+  rksComposeService,
+  rksService,
+  jobService,
+  resumeJob,
+  isAbortError,
+  getErrorMessage,
+} from '../services/api'
 import { JobProgress, JobError } from '../components/JobStatus'
 import {
   useSessionState,
@@ -34,6 +41,34 @@ const REVISE_JOB_LOST =
 const CSMS_OPTIONS = ['Tinggi', 'Sedang', 'Rendah']
 const GOLONGAN_OPTIONS = ['Kecil', 'Menengah', 'Besar']
 const MIN_JUDUL = 8
+const MATCH_DEBOUNCE_MS = 600
+const MATCH_CACHE_MAX = 12
+const NO_MATCH_CACHE = {}
+
+// Teks tampilan baku (kontrak 01 §9).
+const KELAS_LABEL = {
+  cocok_penuh: 'Cocok dengan RKS acuan',
+  mirip_sebagian: 'Mirip sebagian',
+  tidak_ada: 'Belum ada acuan di knowledge base',
+}
+const SUB_JENIS_LABEL = {
+  konstruksi: 'Konstruksi',
+  pemeliharaan: 'Pemeliharaan/Perbaikan',
+  konsultansi: 'Konsultansi/Kajian/Survei',
+  layanan_lokasi: 'Layanan di Lokasi',
+  angkutan_sewa: 'Angkutan/Sewa',
+  ti: 'Teknologi Informasi',
+  barang: 'Barang',
+}
+const BADGE_CLASS =
+  'inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300'
+const PREFILL_BANNER =
+  'Form diisi dari percakapan chat. Periksa isinya, unggah KAK/TOR bila ada, lalu klik Susun.'
+
+/** Hasil alur salin (service.create_document) tidak memiliki `content`/`paket`. */
+const isCopyResult = (r) =>
+  Boolean(r) &&
+  (r.mode === 'sumber knowledge base' || String(r.label_sumber || '').startsWith('Disalin dari'))
 
 const lines = (text) =>
   String(text || '')
@@ -370,8 +405,189 @@ function ChapterPreview({ content }) {
   )
 }
 
+/** Panel status acuan KB untuk judul yang sedang diisi (hasil POST /api/rks/match). */
+function KbMatchPanel({ match, loading, failed, onCopy, copying, disabled }) {
+  if (loading) {
+    return (
+      <p
+        role="status"
+        className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 dark:border-slate-700/70 dark:bg-slate-900/50 dark:text-slate-400"
+      >
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        Memeriksa knowledge base…
+      </p>
+    )
+  }
+  if (failed) {
+    return (
+      <p
+        role="status"
+        className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 dark:border-slate-700/70 dark:bg-slate-900/50 dark:text-slate-400"
+      >
+        Status acuan knowledge base belum dapat diperiksa. Anda tetap dapat menyusun RKS.
+      </p>
+    )
+  }
+  const kb = match?.kb_match
+  if (!kb) return null
+  const sumber = kb.sumber || {}
+  const judulSumber = sumber.judul || sumber.filename || ''
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="space-y-2 rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-3 text-sm dark:border-sky-500/30 dark:bg-sky-500/10"
+    >
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className={BADGE_CLASS}>{KELAS_LABEL[kb.kelas] || kb.kelas}</span>
+      </div>
+      {kb.kelas === 'cocok_penuh' && (
+        <>
+          <p className="text-slate-700 dark:text-slate-200">
+            RKS acuan ditemukan: <strong>{judulSumber}</strong>
+          </p>
+          {kb.alasan && <p className="text-xs text-slate-500 dark:text-slate-400">{kb.alasan}</p>}
+          <button
+            type="button"
+            onClick={onCopy}
+            disabled={disabled}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {copying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {copying ? 'Menyalin RKS…' : 'Salin RKS acuan'}
+          </button>
+        </>
+      )}
+      {kb.kelas === 'mirip_sebagian' && (
+        <>
+          <p className="text-slate-700 dark:text-slate-200">
+            Disusun AI dengan contoh: <strong>{judulSumber}</strong>
+          </p>
+          {kb.alasan && <p className="text-xs text-slate-500 dark:text-slate-400">{kb.alasan}</p>}
+        </>
+      )}
+      {kb.kelas === 'tidak_ada' && (
+        <p className="text-slate-700 dark:text-slate-200">
+          Belum ada acuan di knowledge base. AI menyusun dari praktik umum pengadaan; unggah KAK/TOR
+          agar isi lebih spesifik.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** Hasil alur salin: manifest tanpa `content`, jadi tanpa isi per bab dan tanpa panel revisi. */
+function CopyResult({ result, stale, onTender, onCompose, onReset, disabled }) {
+  const issues = result.issues || []
+  const pdfOk = Boolean(result.preview?.available || result.preview_url)
+  return (
+    <div className="surface-card space-y-6 p-5 sm:p-6">
+      <div className="flex flex-col items-center text-center">
+        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:ring-emerald-500/30">
+          <CheckCircle2 className="h-6 w-6" />
+        </div>
+        <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">RKS Acuan Disalin</h2>
+        <p className="mt-1 text-sm font-semibold text-blue-600 dark:text-sky-400">
+          {result.request_query}
+        </p>
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          {result.label_sumber && <span className={BADGE_CLASS}>{result.label_sumber}</span>}
+          {result.status && (
+            <span>
+              Status: <strong className="text-slate-700 dark:text-slate-200">{result.status}</strong>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {stale && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <p>RKS ini tidak tersedia lagi di server. Unduh DOCX yang sudah ada atau salin ulang.</p>
+        </div>
+      )}
+
+      {result.message && (
+        <p className="text-center text-sm text-slate-600 dark:text-slate-300">{result.message}</p>
+      )}
+
+      {issues.length > 0 && (
+        <ul className="space-y-1 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-left text-xs text-amber-800 list-disc pl-8 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          {issues.map((i, k) => (
+            <li key={k}>{i.message}</li>
+          ))}
+        </ul>
+      )}
+
+      <div className="flex flex-wrap items-center justify-center gap-2.5">
+        <a
+          href={rksService.downloadDocxUrl(result.artifact_id)}
+          download={`RKS-${result.artifact_id.slice(0, 8)}.docx`}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-blue-700"
+        >
+          <Download className="h-4 w-4" />
+          Unduh DOCX
+        </a>
+        <button
+          type="button"
+          disabled={stale}
+          onClick={onTender}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25"
+        >
+          Lanjut ke Tender
+          <ArrowRight className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onCompose}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        >
+          Susun baru dengan AI
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onReset}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        >
+          <RotateCcw className="h-4 w-4" />
+          Susun RKS Lain
+        </button>
+      </div>
+
+      {pdfOk ? (
+        <div className="space-y-3">
+          <iframe
+            title="Pratinjau RKS acuan"
+            src={rksService.downloadPdfUrl(result.artifact_id)}
+            className="h-[720px] w-full rounded-xl border border-slate-200 bg-white dark:border-slate-700"
+          />
+          <a
+            href={rksService.downloadPdfUrl(result.artifact_id)}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            <ExternalLink className="h-4 w-4" />
+            Buka PDF di tab baru
+          </a>
+        </div>
+      ) : (
+        <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
+          {result.preview?.message || 'Pratinjau PDF belum tersedia.'} Unduh DOCX untuk meninjau.
+        </p>
+      )}
+    </div>
+  )
+}
+
 export default function RKSPage() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const fileInput = useRef(null)
   const beginJob = useJobAbort()
 
@@ -390,6 +606,9 @@ export default function RKSPage() {
   const [instruksi, setInstruksi] = useSessionState(PAGE, 'instruksi', '')
   const [lastAction, setLastAction] = useState('compose')
   const [stale, setStale] = useSessionState(PAGE, 'stale', false) // RKS hasil sudah tidak ada di server (revisi 404)
+  const [matchCache, setMatchCache] = useSessionState(PAGE, 'matchCache', NO_MATCH_CACHE) // {judul: {kb_match, usulan}}
+  const [matchFailed, setMatchFailed] = useState('') // judul yang gagal dicek (tanpa retry otomatis)
+  const [fromChat, setFromChat] = useState(false)
 
   // B5: tombol lanjut aktif hanya bila 3 field wajib lengkap.
   const formComplete = useMemo(
@@ -399,6 +618,57 @@ export default function RKSPage() {
       GOLONGAN_OPTIONS.includes(golongan),
     [judul, csms, golongan]
   )
+
+  // K§8.1: isi form dari URL (?judul=&csms=&golongan=) lalu bersihkan URL agar refresh tidak mengulang.
+  useEffect(() => {
+    const judulParam = searchParams.get('judul')
+    if (judulParam === null) return
+    const csmsParam = searchParams.get('csms')
+    const golonganParam = searchParams.get('golongan')
+    const next = new URLSearchParams(searchParams)
+    ;['judul', 'csms', 'golongan'].forEach((k) => next.delete(k))
+    // Ditunda satu microtask: setState tidak dipanggil sinkron di badan effect.
+    queueMicrotask(() => {
+      setJudul(judulParam.slice(0, 300))
+      if (CSMS_OPTIONS.includes(csmsParam)) setCsms(csmsParam)
+      if (GOLONGAN_OPTIONS.includes(golonganParam)) setGolongan(golonganParam)
+      setResult(null)
+      setStale(false)
+      setError(null)
+      setFromChat(true)
+    })
+    setSearchParams(next, { replace: true })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // K§8.1: status acuan KB, debounce 600 ms, hasil dicache per judul.
+  const matchKey = judul.trim()
+  const matchReady = matchKey.length >= MIN_JUDUL
+  const matchData = matchReady ? matchCache[matchKey] : undefined
+  const hasMatch = Boolean(matchData)
+  useEffect(() => {
+    if (!matchReady || hasMatch) return undefined
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const data = await rksService.match(matchKey)
+        if (cancelled) return
+        setMatchCache((prev) => {
+          const keys = Object.keys(prev).slice(-(MATCH_CACHE_MAX - 1))
+          const kept = Object.fromEntries(keys.map((k) => [k, prev[k]]))
+          return { ...kept, [matchKey]: data }
+        })
+      } catch {
+        if (!cancelled) setMatchFailed(matchKey)
+      }
+    }, MATCH_DEBOUNCE_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [matchKey, matchReady, hasMatch, setMatchCache])
+  const matchLoading = matchReady && !hasMatch && matchFailed !== matchKey
+  const matchFailedNow = matchReady && !hasMatch && matchFailed === matchKey
+  const kelas = matchData?.kb_match?.kelas
 
   // fn menerima opts {signal, onProgress, onJobId}: startFn baru (compose/revise) atau resumeJob.
   // Job aktif dicatat di sessionStorage begitu id diterima, dihapus saat selesai/gagal/job hilang.
@@ -451,7 +721,7 @@ export default function RKSPage() {
   useEffect(() => {
     const job = loadActiveJob(PAGE)
     if (!job) return
-    const action = job.action === 'revise' ? 'revise' : 'compose'
+    const action = ['revise', 'copy'].includes(job.action) ? job.action : 'compose'
     // Ditunda satu microtask: setState tidak dipanggil sinkron di badan effect.
     queueMicrotask(() =>
       run(action, (opts) =>
@@ -475,9 +745,24 @@ export default function RKSPage() {
     body.append('judul', judul.trim())
     body.append('kualifikasi_csms', csms)
     body.append('golongan_usaha', golongan)
+    body.append('use_kb', 'true')
     files.forEach((f) => body.append('files', f))
     const data = await run('compose', (opts) => rksComposeService.compose(body, opts))
     if (data) applyResult('compose', data)
+  }
+
+  // K§8.1: salin RKS acuan (tanpa AI) memakai sumber dari hasil match untuk judul ini.
+  const handleCopy = async () => {
+    const sourceId = matchData?.kb_match?.sumber?.source_id
+    if (!sourceId || !matchReady || loading) return
+    setResult(null)
+    setStale(false)
+    const data = await run('copy', (opts) =>
+      jobService.generateRks({ query: matchKey, source_id: sourceId }, opts)
+    )
+    if (!data) return
+    if (data.status === 'perlu_konfirmasi') setError(data.message || 'RKS acuan tidak dapat disalin.')
+    else applyResult('copy', data)
   }
 
   const handleRevise = async (e) => {
@@ -513,6 +798,8 @@ export default function RKSPage() {
     setJudul('')
     setCsms('')
     setGolongan('')
+    setMatchCache(NO_MATCH_CACHE)
+    setFromChat(false)
     setTab('bab')
     setFiles([])
     setFileMeta(NO_FILES)
@@ -521,6 +808,7 @@ export default function RKSPage() {
   const needReselect = files.length === 0 && fileMeta.length > 0
 
   const paket = result?.paket
+  const subJenis = result?.sub_jenis || paket?.sub_jenis || ''
   const history = result?.riwayat || []
 
   return (
@@ -547,7 +835,14 @@ export default function RKSPage() {
       <JobError
         message={error}
         onRetry={
-          canRetry ? () => (lastAction === 'revise' ? handleRevise() : handleCompose()) : null
+          canRetry
+            ? () =>
+                lastAction === 'revise'
+                  ? handleRevise()
+                  : lastAction === 'copy'
+                    ? handleCopy()
+                    : handleCompose()
+            : null
         }
         disabled={loading}
       />
@@ -555,6 +850,14 @@ export default function RKSPage() {
 
       {!result && (
         <form onSubmit={handleCompose} className="surface-card space-y-5 p-5 sm:p-6">
+          {fromChat && (
+            <p
+              role="status"
+              className="rounded-xl border border-blue-200 bg-blue-50/80 px-4 py-3 text-xs text-blue-800 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200"
+            >
+              {PREFILL_BANNER}
+            </p>
+          )}
           <div>
             <label
               htmlFor="rks-judul"
@@ -577,6 +880,17 @@ export default function RKSPage() {
               Jenis pengadaan (barang/jasa/gabungan) ditentukan otomatis dari judul.
             </p>
           </div>
+
+          {matchReady && (
+            <KbMatchPanel
+              match={matchData}
+              loading={matchLoading}
+              failed={matchFailedNow}
+              onCopy={handleCopy}
+              copying={loading && lastAction === 'copy'}
+              disabled={loading}
+            />
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -690,22 +1004,30 @@ export default function RKSPage() {
               RKS mirip atau form evaluasi teknis dipakai sebagai referensi isi (PDF, DOCX, XLSX,
               CSV, TXT). Boleh lebih dari satu file.
             </p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Untuk pekerjaan yang belum ada di knowledge base, unggah KAK/TOR agar isi RKS lebih
+              spesifik.
+            </p>
           </div>
 
           <div className="pt-2">
             <button
               type="submit"
               disabled={!formComplete || loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition-all hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none disabled:ring-1 disabled:ring-slate-200 dark:disabled:bg-slate-800 dark:disabled:text-slate-500 dark:disabled:ring-slate-700"
+              className={`flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition-all ${
+                kelas === 'cocok_penuh'
+                  ? 'border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/25'
+                  : 'bg-blue-600 text-white shadow-sm shadow-blue-600/20 hover:bg-blue-700'
+              } disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:shadow-none disabled:ring-1 disabled:ring-slate-200 disabled:border-transparent dark:disabled:bg-slate-800 dark:disabled:text-slate-500 dark:disabled:ring-slate-700`}
             >
-              {loading ? (
+              {loading && lastAction === 'compose' ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Menyusun RKS…
                 </>
               ) : (
                 <>
-                  Susun RKS
+                  {kelas === 'cocok_penuh' ? 'Susun baru dengan AI' : 'Susun RKS'}
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
@@ -720,7 +1042,20 @@ export default function RKSPage() {
         </form>
       )}
 
-      {result && result.artifact_id && (
+      {result && result.artifact_id && isCopyResult(result) && (
+        <CopyResult
+          result={result}
+          stale={stale}
+          disabled={loading}
+          onTender={() =>
+            navigate(`/generate-tender?rks=${encodeURIComponent(result.artifact_id)}`)
+          }
+          onCompose={() => setResult(null)}
+          onReset={resetAll}
+        />
+      )}
+
+      {result && result.artifact_id && !isCopyResult(result) && (
         <div className="surface-card space-y-6 p-5 sm:p-6">
           <div className="flex flex-col items-center text-center">
             <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:ring-emerald-500/30">
@@ -750,6 +1085,12 @@ export default function RKSPage() {
                     {paket.golongan_usaha}
                   </strong>
                 </span>
+              </div>
+            )}
+            {(result.label_sumber || subJenis) && (
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs">
+                {result.label_sumber && <span className={BADGE_CLASS}>{result.label_sumber}</span>}
+                {subJenis && <span className={BADGE_CLASS}>{SUB_JENIS_LABEL[subJenis] || subJenis}</span>}
               </div>
             )}
           </div>

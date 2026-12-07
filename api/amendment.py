@@ -29,32 +29,33 @@ OUTPUT_DIR = Path("./output")
 
 
 class AmendmentGenerateRequest(BaseModel):
+    """Data proyek tidak punya bawaan IKN: field kosong/None diberi placeholder oleh builder (K§11)."""
     contract_id: Optional[str] = "template_ikn"
-    project_name: str = Field(default="Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara", min_length=1)
-    contract_ref: str = "SP-068/PND900000/2024-S0"
-    contract_date: str = "25 April 2024"
-    amendment_level: str = "Amendemen II"
+    project_name: str = Field(min_length=1)
+    contract_ref: Optional[str] = None
+    contract_date: Optional[str] = None
+    amendment_level: str = "Amendemen I"
     tanggal_amendemen: str = ""
     company_name: str = "PT Pertamina Patra Niaga"
     company_office: str = "Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta"
-    company_rep_name: str = "Riki Madyanto"
-    company_rep_title: str = "Sr. Manager Opt. & Maint. Kalimantan"
-    contractor_name: str = "PT PGAS Solution"
-    contractor_office: str = "Jakarta Pusat dan berkantor pusat di Jakarta"
-    contractor_rep_name: str = "Heru Indriatno"
-    contractor_rep_title: str = "Direktur Teknik dan Pengembangan"
-    nilai_pekerjaan_baru: float = Field(default=28642900000.0, ge=0)
-    tanggal_sp3mk: str = "14 Maret 2024"
-    nomor_sp3mk: str = "SP3MK-007/PND900000/2024-S0"
-    durasi_bulan_pemeliharaan: int = 6
-    tanggal_berlaku_amendemen: str = "04 September 2025"
-    mpp_hari: int = 839
-    mpl_hari: int = 749
-    mpa_hari: int = 90
-    mpl_tanggal: str = "01 April 2026"
-    mpa_tanggal: str = "30 Juni 2026"
-    durasi_kontrak_hari: int = 180
-    tanggal_akhir_kontrak: str = "25 Juni 2027"
+    company_rep_name: Optional[str] = None
+    company_rep_title: Optional[str] = None
+    contractor_name: Optional[str] = None
+    contractor_office: Optional[str] = None
+    contractor_rep_name: Optional[str] = None
+    contractor_rep_title: Optional[str] = None
+    nilai_pekerjaan_baru: Optional[float] = Field(default=None, ge=0)
+    tanggal_sp3mk: Optional[str] = None
+    nomor_sp3mk: Optional[str] = None
+    durasi_bulan_pemeliharaan: Optional[int] = None
+    tanggal_berlaku_amendemen: Optional[str] = None
+    mpp_hari: Optional[int] = None
+    mpl_hari: Optional[int] = None
+    mpa_hari: Optional[int] = None
+    mpl_tanggal: Optional[str] = None
+    mpa_tanggal: Optional[str] = None
+    durasi_kontrak_hari: Optional[int] = None
+    tanggal_akhir_kontrak: Optional[str] = None
     lingkup_pekerjaan: Optional[str] = None
     tambahan_pekerjaan: Optional[str] = None
     dasar_dokumen: Optional[List[str]] = None
@@ -160,7 +161,7 @@ def generate_amendment(payload: AmendmentGenerateRequest):
                 "Pokok-Pokok Kontrak (3 Halaman & Tabel Tanda Tangan)",
                 "Lampiran B-I (Lingkup Pekerjaan Persiapan, Sipil, Mekanikal, Elektrikal, HSE)",
                 "Lampiran C-I (Tabel Rekapitulasi Harga 15 Baris & Margin 8%)",
-                f"Lampiran D-II (Jadwal MPP {payload.mpp_hari} Hari, MPL {payload.mpl_hari} Hari, MPA {payload.mpa_hari} Hari)",
+                f"Lampiran D-II (Jadwal MPP {payload.mpp_hari or '[..]'} Hari, MPL {payload.mpl_hari or '[..]'} Hari, MPA {payload.mpa_hari or '[..]'} Hari)",
                 "Lampiran G-II (4 Dokumen Pengadaan & Berita Acara)",
                 "Lembar Pembatas Resmi (LAMPIRAN AMENDEMEN)"
             ]

@@ -19,6 +19,8 @@ from rag.vector_store import fetch_full_document, fetch_relevant_documents
 from langgraph.prebuilt import ToolNode, tools_condition, InjectedState
 from tools.docx_exporter import parse_text_to_rks_data, render_to_docx
 from tools.rks.service import create_document
+from tools.rks.compose import validate_form
+from urllib.parse import quote, urlencode
 from tools.amendment.tool import GenerateAmendmentDocumentTool
 import psycopg
 
@@ -43,12 +45,32 @@ return_full_docs = fetch_full_documents
 
 @tool
 def create_rks_document(query: str, source_id: str = "") -> str:
-    """Create a faithful formatted RKS DOCX and page preview from local knowledge-base PDFs.
+    """Create a faithful formatted RKS DOCX and page preview by copying a matching knowledge-base RKS.
     Source selection is automatic; do not ask inexperienced users to choose a PDF.
-    When no source meets the threshold, return a general template with placeholders.
-    Never draft unsupported facts in chat. Optional source_id is only for explicit requests.
+    When no knowledge-base RKS matches exactly, no document is created: it returns status
+    "perlu_konfirmasi" with a proposal (usulan) of CSMS qualification and business class to confirm
+    with the user. Never draft unsupported facts in chat. Optional source_id is only for explicit requests.
     """
     return json.dumps(create_document(query, source_id), ensure_ascii=False)
+
+
+@tool
+def prepare_rks_compose_link(judul: str, kualifikasi_csms: str, golongan_usaha: str) -> str:
+    """Siapkan tautan ke halaman Penyusunan RKS dengan form terisi, SETELAH pengguna mengonfirmasi
+    usulan CSMS dan golongan usaha. Tidak menyusun dokumen."""
+    try:
+        judul, csms, golongan = validate_form(judul, kualifikasi_csms, golongan_usaha)
+    except ValueError as exc:
+        return json.dumps({"status": "gagal", "message": str(exc)}, ensure_ascii=False)
+    query = urlencode({"judul": judul, "csms": csms, "golongan": golongan}, quote_via=quote)
+    return json.dumps({
+        "status": "siap_disusun",
+        "judul": judul,
+        "kualifikasi_csms": csms,
+        "golongan_usaha": golongan,
+        "rks_page_url": f"/generate-rks?{query}",
+        "message": "Form Penyusunan RKS sudah disiapkan. Buka tautan, unggah KAK/TOR bila ada, lalu klik Susun.",
+    }, ensure_ascii=False)
 
 @tool
 def convert_pdf_to_docx(state: Annotated[dict, InjectedState], target_pdf_name: str = "", output_filename: str = "") -> str:
@@ -146,10 +168,53 @@ class AgentState(TypedDict):
 
 
 generate_amendment_document = GenerateAmendmentDocumentTool()
-tools = [search_tool, fetch_full_documents, fetch_relevant_documents, convert_pdf_to_docx, create_rks_document, generate_amendment_document]
+tools = [search_tool, fetch_full_documents, fetch_relevant_documents, convert_pdf_to_docx, create_rks_document, prepare_rks_compose_link, generate_amendment_document]
 
-llm = ChatOpenRouter(model=config.LLM_MODEL_NAME, api_key=os.environ.get('OPENROUTER_API_KEY'))
-llm_with_tools = llm.bind_tools(tools)
+def _build_llm_with_tools():
+    model = ChatOpenRouter(model=config.LLM_MODEL_NAME, api_key=os.environ.get('OPENROUTER_API_KEY'))
+    return model, model.bind_tools(tools)
+
+
+class _LazyLLM:
+    """Penunda: LLM baru dibuat saat dipakai bila OPENROUTER_API_KEY belum ada saat import
+    (mis. lingkungan test). Dengan API key, LLM dibuat saat import seperti semula."""
+
+    def __init__(self):
+        self._bound = None
+
+    def invoke(self, *args, **kwargs):
+        if self._bound is None:
+            self._bound = _build_llm_with_tools()[1]
+        return self._bound.invoke(*args, **kwargs)
+
+
+try:
+    llm, llm_with_tools = _build_llm_with_tools()
+except Exception:  # noqa: BLE001 - mis. OPENROUTER_API_KEY belum diset saat import
+    llm, llm_with_tools = None, _LazyLLM()
+
+RKS_POLICY = (
+    "ATURAN KHUSUS PEMBUATAN RKS: Jika pengguna meminta membuat/menyiapkan dokumen RKS, "
+    "panggil create_rks_document. Aturan ini menggantikan contoh penyusunan RKS dalam prompt sebelumnya. "
+    "Jangan menulis ulang isi RKS di chat dan jangan mengarahkan permintaan ini ke konversi PDF lama. "
+    "Pemilihan sumber berlangsung otomatis; jangan meminta pengguna memilih PDF kecuali ia menyebut sumber tertentu. "
+    "Jika status gagal, jelaskan kegagalan tanpa mengklaim file jadi. "
+    "Jika hasil berupa dokumen tersalin dari knowledge base (bukan perlu_konfirmasi), laporkan sumber, "
+    "status dan catatan pemeriksaan apa adanya, serta sertakan tautan unduhan dan pratinjau yang dikembalikan tool. "
+    "Data proyek asal tetap tercantum; bukan penyesuaian proyek baru. "
+    "Preview dan DOCX dibuat oleh tool; jangan membuat tautan file atau isi yang tidak dikembalikan tool. "
+    "ALUR USUL-KONFIRMASI RKS: (1) Permintaan membuat RKS: panggil create_rks_document. "
+    "(2) Jika hasilnya status perlu_konfirmasi, belum ada RKS acuan yang sama persis: jelaskan singkat hal itu "
+    "(sebut contoh dari kb_match.sumber bila kelasnya mirip_sebagian), tampilkan usulan jenis pengadaan, sub-jenis, "
+    "kualifikasi CSMS dan golongan usaha beserta alasannya dari field usulan, lalu tanyakan apakah sudah sesuai "
+    "atau ingin diubah. Sarankan pengguna mengunggah KAK/TOR di halaman Penyusunan RKS bila ada. "
+    "Jangan menulis isi RKS di chat dan jangan membuat tautan unduhan untuk hasil ini. "
+    "(3) Setelah pengguna mengonfirmasi atau mengoreksi, panggil prepare_rks_compose_link dengan judul, "
+    "kualifikasi_csms (Tinggi/Sedang/Rendah) dan golongan_usaha (Kecil/Menengah/Besar) final, lalu berikan "
+    "tautan rks_page_url yang dikembalikan tool. "
+    "(4) Hasil dokumen tersalin (cocok penuh): perilaku biasa, tautan unduhan dan pratinjau."
+)
+
 
 def agent_node(state: AgentState) -> dict:
     """Invokes the LLM to decide whether to call a tool or respond directly."""
@@ -172,7 +237,9 @@ Gunakan tools yang tersedia sesuai aturan ketat berikut:
 4. `convert_pdf_to_docx`: 
    - Gunakan saat pengguna meminta ekspor, unduh, atau konversi dokumen ke format Microsoft Word (.docx) resmi Pertamina.
    - Jika pengguna meminta mengambil sekaligus mengonversi dokumen ke DOCX, Anda WAJIB memanggil `fetch_full_documents` terlebih dahulu lalu WAJIB memanggil `convert_pdf_to_docx` sebelum menulis tautan unduhan.
-5. `generate_amendment_document`:
+5. `prepare_rks_compose_link`:
+   - Panggil HANYA setelah pengguna mengonfirmasi/mengoreksi usulan CSMS dan golongan usaha dari hasil `create_rks_document` berstatus `perlu_konfirmasi`. Tool ini tidak menyusun dokumen; ia hanya menyiapkan tautan ke halaman Penyusunan RKS.
+6. `generate_amendment_document`:
    - Gunakan saat pengguna meminta untuk membuat, menyusun, atau men-generate dokumen amandemen kontrak (pokok-pokok kontrak amandemen) dari kontrak yang tersimpan di sistem.
 </tools_and_routing_logic>
 
@@ -243,23 +310,14 @@ Apakah ada lampiran spesifikasi teknis atau rincian HPS yang perlu kita lengkapi
 </few_shot_examples>
 
 <fallback_instruction>
-Jika query pengguna ambigu atau informasi di database tidak mencukupi, jelaskan keterbatasan tersebut secara sopan. Khusus permintaan pembuatan RKS, tetap panggil `create_rks_document` agar sumber dipilih otomatis atau template umum dibuat bila tidak ada kecocokan; jangan meminta pengguna memilih PDF.
+Jika query pengguna ambigu atau informasi di database tidak mencukupi, jelaskan keterbatasan tersebut secara sopan. Khusus permintaan pembuatan RKS, tetap panggil `create_rks_document` agar sumber dipilih otomatis; bila tidak ada kecocokan, ikuti alur usul-konfirmasi dengan `prepare_rks_compose_link`; jangan meminta pengguna memilih PDF.
 </fallback_instruction>
 """
         )
     )
     
     # Prepend system prompt to the conversation thread
-    rks_policy = SystemMessage(content=(
-        "ATURAN KHUSUS PEMBUATAN RKS: Jika pengguna meminta membuat/menyiapkan dokumen RKS, "
-        "panggil create_rks_document. Aturan ini menggantikan contoh penyusunan RKS dalam prompt sebelumnya. "
-        "Jangan menulis ulang isi RKS di chat dan jangan mengarahkan permintaan ini ke konversi PDF lama. "
-        "Pemilihan sumber berlangsung otomatis; jangan meminta pengguna memilih PDF kecuali ia menyebut sumber tertentu. "
-        "Jika hasil adalah template umum, jelaskan bahwa placeholder belum didukung knowledge base. "
-        "Jika status gagal, jelaskan kegagalan tanpa mengklaim file jadi. Untuk hasil lain, laporkan sumber, "
-        "status dan catatan pemeriksaan apa adanya. Data proyek asal tetap tercantum; bukan penyesuaian proyek baru. "
-        "Preview dan DOCX dibuat oleh tool; jangan membuat tautan file atau isi yang tidak dikembalikan tool."
-    ))
+    rks_policy = SystemMessage(content=RKS_POLICY)
     messages = [system_prompt, rks_policy] + state["messages"]
     response = llm_with_tools.invoke(messages)
     return {"messages": [response]}

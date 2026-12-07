@@ -4,6 +4,36 @@ Seluruh perubahan penting pada proyek **Pertamina_Chatbot** (branch `perbaikan-p
 
 ---
 
+## [2026-12-07] — RKS di Luar Knowledge Base (Pencocokan KB Deterministik, Usul–Konfirmasi, Penjaga Kebocoran)
+
+**Referensi Branch:** `feat/rks-non-kb` (swarm-01, basis `b6420b6`; belum di-merge ke `perbaikan-pertashop` dan belum di-deploy)
+
+### Ditambahkan (`Added`)
+- **Pencocokan KB Deterministik 3 Kelas:** Menambahkan [taxonomy.py](tools/rks/taxonomy.py) (satu-satunya daftar jenis kegiatan, objek, sub-jenis, kata umum, dan pola kode aset), [kb_metadata.json](tools/rks/kb_metadata.json) (profil 11 RKS KB beserta `teks_tersedia`, `dapat_disalin`, dan `lokasi`), serta [kb_match.py](tools/rks/kb_match.py) (`match_kb`, tingkat 0–5) yang menghasilkan kelas `cocok_penuh`, `mirip_sebagian`, atau `tidak_ada` tanpa LLM dan tanpa PGVector. PDF hasil scan tanpa lapisan teks tidak pernah dipilih dan dicatat di `ditolak`; RKS yang terlalu spesifik (COA) hanya dipakai sebagai contoh.
+- **Salin vs Susun AI:** `create_document` di [service.py](tools/rks/service.py) hanya menyalin RKS acuan untuk kelas `cocok_penuh`; selain itu tidak membuat dokumen dan mengembalikan payload `perlu_konfirmasi` berisi `kb_match` dan `usulan` (jenis pengadaan, sub-jenis, kualifikasi CSMS, golongan usaha beserta alasan dari [usulan.py](tools/rks/usulan.py)). Langkah cadangan pencarian lintas kategori dan template umum tidak lagi dipakai pada alur ini.
+- **KB Hanya Contoh Gaya:** [compose.py](tools/rks/compose.py) memakai `match_kb` untuk memilih satu contoh KB (`contoh_refs`) dan tidak lagi memanggil pencarian vektor. Prompt [chapters.py](tools/rks/chapters.py) dipisah menjadi dua blok (KAK/TOR & dokumen pendukung sebagai sumber fakta, lalu "CONTOH RKS LAIN" hanya acuan gaya) dengan aturan fakta proyek (5) dan `temperature` 0/0.2.
+- **Penjaga Kebocoran Fakta:** [leakage.py](tools/rks/leakage.py) (`guard_leakage`) mengganti kode aset, kapasitas, nama badan usaha, dan lokasi yang berasal dari contoh KB (dan tidak ada di judul/dokumen pendukung) dengan placeholder, lalu mencatat tiap penggantian di `manifest["issues"]`.
+- **Sub-Jenis Pekerjaan & Kerangka Lampiran II:** `classify_sub_jenis` di [classify.py](tools/rks/classify.py) (aturan → LLM → bawaan) dan peta subbab Lampiran II per sub-jenis (`konstruksi`, `pemeliharaan`, `konsultansi`, `layanan_lokasi`, `angkutan_sewa`, `ti`, `barang`) di [structure.py](tools/rks/structure.py), termasuk subbab baru seperti SLA, Tenaga Ahli, Spesifikasi Armada, dan Pengujian & Go-Live.
+- **Isi Bawaan Tabel Format v2 per Sub-Jenis:** Personil inti, milestone, ABL, Unpriced BoQ, dan tabel standar kini mengikuti sub-jenis; cabang konsultansi/layanan/angkutan/TI bebas dari istilah konstruksi ("PTW", "Site Engineer", "API / ASME", dll.). Bentuk data dan guard harga `"[Diisi Penawar]"` tidak berubah.
+- **Placeholder Entitas & Lokasi:** Teks bawaan yang mengunci "PT Pertamina Patra Niaga" dan "Integrated Terminal / Fuel Terminal" pada isi bawaan, sampul, dan footer DOCX ([render.py](tools/rks/render.py)) diganti `[Entitas Pemberi Kerja]`, `[Lokasi Pekerjaan]`, dan `[UNIT KERJA]`; tata letak format v2 tidak berubah.
+- **Label Sumber di UI & Manifest (DOCX Bersih):** Manifest memuat `kb_match`, `label_sumber` (`Disalin dari: …` / `Disusun AI dengan contoh: …` / `Disusun AI tanpa acuan KB`), `sub_jenis`, `paket.sub_jenis`, dan `evidence` KB; label tidak ditulis ke DOCX dan ikut terbawa saat revisi ([revise.py](tools/rks/revise.py)).
+- **Endpoint `POST /api/rks/match`:** Mengembalikan `{kb_match, usulan}` untuk satu judul ([api/rks.py](api/rks.py)).
+- **Alur Chat Usul–Konfirmasi:** Tool baru `prepare_rks_compose_link` dan aturan agen di [agent.py](agent.py): hasil `perlu_konfirmasi` ditampilkan sebagai usulan yang dikonfirmasi pengguna, lalu agen memberi tautan ke halaman Penyusunan RKS dengan form terisi. [ChatMessage.jsx](Frontend/frontend/src/components/chat/ChatMessage.jsx) menampilkan kartu **"Buka Penyusunan RKS"** (navigasi internal, bukan unduhan); [chat.py](tools/rks/chat.py) dan [streamlit_view.py](tools/rks/streamlit_view.py) tidak menganggap usulan sebagai dokumen.
+- **Halaman RKS:** [RKSPage.jsx](Frontend/frontend/src/pages/RKSPage.jsx) menampilkan status acuan KB per judul (debounce 600 ms), tombol **"Salin RKS acuan"** untuk kelas `cocok_penuh` (hasil salin tanpa panel revisi), badge `label_sumber` dan sub-jenis pada hasil susun, petunjuk unggah KAK/TOR, serta pengisian form dari URL (`?judul=&csms=&golongan=`) yang dibersihkan setelah dibaca. `ChapterPreview`/`SimpleTable` tidak diubah.
+- **Skrip Evaluasi Bias:** [eval_rks_bias.py](scripts/eval_rks_bias.py) (`--mode pilih` dan `--mode isi`) untuk mengukur pemilihan KB dan kebocoran fakta.
+
+### Diperbaiki (`Fixed`)
+- **Pembersihan Default IKN di Amandemen:** Nilai khas proyek IKN (nama pejabat, PT PGAS Solution, nilai Rp 28,6 M, nomor SP3MK/notulen, MPP/MPL/MPA) tidak lagi menjadi nilai bawaan untuk kontrak lain di [extractor.py](tools/amendment/extractor.py), [builder.py](tools/amendment/builder.py), [api/amendment.py](api/amendment.py), dan [AmandemenPage.jsx](Frontend/frontend/src/pages/AmandemenPage.jsx); template `template_ikn` tetap identik.
+- **Sisa Pencarian Vektor di Penyusunan RKS:** Stub `_kb_search` di [compose.py](tools/rks/compose.py) dihapus; [test_integrasi_rks_tender.py](tests/test_integrasi_rks_tender.py) kini mem-patch `match_kb` sehingga tidak bergantung pada isi folder `data/`.
+
+### Verifikasi & Status Proyek Saat Ini
+- **Evaluasi Pemilihan KB:** 20 judul uji (G1–G20) — perilaku lama **11/20** sesuai, perilaku baru **20/20** sesuai (`eval_rks_bias.py --mode pilih`).
+- **QA Isi dengan LLM Sungguhan:** 6 RKS di luar KB disusun dengan LLM sungguhan dan lulus pemeriksaan kebocoran fakta serta istilah salah jenis (artefak QA disimpan di luar repo).
+- **Unit Test & Build:** `259/259` unit test backend lulus (sebelumnya `165`), termasuk test terkunci jawaban benar pencocokan KB dan skema kontrak; `vite build` sukses.
+- **Status:** Belum di-deploy; menunggu demo dan persetujuan pemilik proyek.
+
+---
+
 ## [2026-12-07] — Peningkatan Format & Struktur RKS Standar Korporat (v2)
 
 **Referensi Commit:** `a451f13` (branch `perbaikan-pertashop`)  

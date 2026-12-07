@@ -13,9 +13,11 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
     Ekstrak konteks dari record contract_drafts dan siapkan nilai default
     beserta placeholder untuk amandemen.
     """
-    project_name = contract_record.get("project_name", "").strip() or "Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara"
-    docx_bytes = contract_record.get("docx", b"")
     is_template_ikn = contract_record.get("id") == "template_ikn"
+    project_name = (contract_record.get("project_name") or "").strip()
+    if not project_name and is_template_ikn:
+        project_name = "Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara"
+    docx_bytes = contract_record.get("docx") or b""
 
     contract_ref = (contract_record.get("contract_ref") or "").strip()
     company_rep = ""
@@ -23,7 +25,7 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
     contractor_name = ""
     contractor_rep = ""
     contractor_title = ""
-    price_val = 28642900000
+    price_val = 28642900000 if is_template_ikn else 0
 
     if docx_bytes:
         try:
@@ -102,6 +104,10 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
         else ""
     )
 
+    if not is_template_ikn:
+        return _non_ikn_context(project_name, contract_ref or default_contract_ref, contractor_name,
+                                company_rep, company_title, contractor_rep, contractor_title, price_val, today_str)
+
     return {
         "project_name": project_name,
         "contract_ref": contract_ref or default_contract_ref,
@@ -153,4 +159,48 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
             f"u. Notulen Rapat No.NR-950/PND95C000/2025-S5 tanggal 18 November 2025 perihal Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",
             "v. Berita Acara Klarifikasi dan Negosiasi Amendemen Waktu dan Biaya No.951/PND95C000/2025-S5 tanggal 02 Desember 2025."
         ],
+    }
+
+
+def _non_ikn_context(project_name, contract_ref, contractor_name, company_rep, company_title,
+                     contractor_rep, contractor_title, price_val, today_str) -> Dict[str, Any]:
+    """Konteks untuk kontrak selain template IKN: tanpa nilai khas proyek IKN (K§11)."""
+    return {
+        "project_name": project_name,
+        "contract_ref": contract_ref,
+        "contract_date": "",
+        "amendment_level": "Amendemen I",
+        "tanggal_amendemen": today_str,
+        "prev_amendment_date": "",
+        "company_name": "PT Pertamina Patra Niaga",
+        "company_office": "Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta",
+        "company_rep_name": company_rep,
+        "company_rep_title": company_title,
+        "contractor_name": contractor_name,
+        "contractor_office": "",
+        "contractor_rep_name": contractor_rep,
+        "contractor_rep_title": contractor_title,
+        "nilai_pekerjaan_baru": price_val if price_val > 0 else None,
+        "tanggal_sp3mk": "",
+        "nomor_sp3mk": "",
+        "durasi_bulan_pemeliharaan": None,
+        "tanggal_berlaku_amendemen": "",
+        "portal_autentifikasi": "https://tte.komdigi.go.id/verifyPDF",
+        "klausul_lampiran": "",
+        "lingkup_pekerjaan": (
+            f"2. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR adalah {project_name} "
+            f"dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B-I AMENDEMEN I."
+            if project_name
+            else ""
+        ),
+        "tambahan_pekerjaan": "",
+        "dasar_dokumen": [],
+        "mpp_hari": None,
+        "mpl_hari": None,
+        "mpa_hari": None,
+        "mpl_tanggal": "",
+        "mpa_tanggal": "",
+        "durasi_kontrak_hari": None,
+        "tanggal_akhir_kontrak": "",
+        "dokumen_pengadaan": [],
     }

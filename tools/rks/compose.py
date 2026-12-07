@@ -1,7 +1,8 @@
 """Gelombang 3b: penyusunan RKS per bab (B2-B7) dari 3 field wajib + dokumen pendukung opsional.
 
-Alur: validasi form -> klasifikasi jenis pengadaan (B4) -> kumpulkan referensi (dokumen pendukung + KB bila ada)
--> susun 6 bab satu per satu dengan progres (B6) -> DOCX + preview + manifest berisi ``paket`` (B7/B11).
+Alur (kontrak-01 §5.9): validasi form -> ``match_kb`` + sub-jenis + jenis pengadaan -> referensi dua blok
+(dokumen pendukung sebagai fakta, satu contoh KB hanya untuk gaya; tanpa pencarian vektor) -> susun 7 bab dengan
+progres -> penjaga kebocoran -> DOCX + preview + manifest berisi ``paket``, ``kb_match``, ``label_sumber``.
 Setiap bab selalu berisi teks: bila LLM/KB tidak tersedia dipakai isi dasar ``structure.py``.
 """
 from __future__ import annotations
@@ -20,7 +21,9 @@ from uuid import uuid4
 from api import jobs
 
 from . import archive, chapters
-from .classify import classify_jenis_pengadaan
+from .classify import classify_jenis_pengadaan, classify_sub_jenis
+from .kb_match import contoh_refs, match_kb, source_profile
+from .leakage import guard_leakage
 from .preview import finalize_and_preview
 from .render import render_rks
 from .structure import CHAPTERS, CSMS_LEVELS, GOLONGAN, Ctx, baseline_cover, lingkup_teks, subbab_plan, normalize_text
@@ -33,6 +36,7 @@ PIPELINE_VERSION = "rks-compose-v1"
 PAKET_VERSION = 1
 SUPPORT_CHARS_PER_FILE = 6000
 SUPPORT_CHARS_TOTAL = 18000
+LABEL_TANPA_ACUAN = "Disusun AI tanpa acuan KB"
 
 
 def _now() -> str:
@@ -77,29 +81,45 @@ def read_support(files: list[tuple[str, bytes]]) -> tuple[list[dict], str]:
     return info, "\n\n".join(parts)
 
 
-def _kb_search(query: str, top_k: int = 3) -> list[dict]:
-    """Cari potongan KB relevan; [] bila KB/DB tidak tersedia. Hanya membaca."""
-    try:
-        from rag.vector_store import fetch_relevant_documents
-        return list(fetch_relevant_documents.invoke({"query": query, "top_k": top_k}) or [])
-    except Exception as exc:  # noqa: BLE001
-        log.info("KB tidak tersedia untuk RKS: %s", exc)
-        return []
+_KUNCI_PENDUKUNG = {
+    "lingkup": r"ruang lingkup|lingkup|scope",
+    "evaluasi": r"evaluasi|kualifikasi|persyaratan",
+    "ketentuan": r"ketentuan|syarat|administrasi",
+}
 
 
-def collect_refs(judul: str, support_text: str, use_kb: bool) -> tuple[dict, list[dict]]:
-    queries = {"umum": judul, "lingkup": f"lingkup pekerjaan {judul}",
-               "evaluasi": f"persyaratan kualifikasi dan evaluasi teknis {judul}",
-               "ketentuan": f"ketentuan pengadaan RKS {judul}"}
-    refs, evidence = {}, []
-    for key, query in queries.items():
-        hits = _kb_search(query) if use_kb else []
-        kb_text = "\n\n".join(f"[KB: {h.get('title', 'dokumen')}]\n{str(h.get('content', ''))[:1200]}" for h in hits)
-        refs[key] = "\n\n".join(x for x in (support_text, kb_text) if x)
-        evidence.append({"section": key, "status": "ada referensi KB" if hits else "tanpa referensi KB",
-                         "sources": [{"filename": h.get("title"), "page": h.get("page"),
-                                      "score": h.get("relevance_score")} for h in hits]})
-    return refs, evidence
+def pendukung_refs(support_text: str, max_chars: int = 3500) -> dict[str, str]:
+    """Bagian dokumen pendukung paling relevan per bab: jendela di sekitar kata kunci (sama dengan
+    ``contoh_refs``), cadangan awal teks."""
+    text = (support_text or "").strip()
+    if not text:
+        return {"umum": "", "lingkup": "", "evaluasi": "", "ketentuan": ""}
+    hasil = {"umum": text[:max_chars]}
+    for key, pola in _KUNCI_PENDUKUNG.items():
+        hits = list(re.finditer(pola, text, re.I))
+        pilih = next((m for m in hits if "...." not in text[m.start():m.start() + 200]), hits[0] if hits else None)
+        hasil[key] = text[pilih.start():pilih.start() + max_chars].strip() if pilih else text[:max_chars]
+    return hasil
+
+
+def _contoh_kb(kb: dict, use_kb: bool) -> tuple[dict, str, dict]:
+    """(contoh per bab, label sumber, entri evidence). Kegagalan membaca contoh = tanpa contoh."""
+    ditolak = kb.get("ditolak", [])
+    if not use_kb:
+        return {}, LABEL_TANPA_ACUAN, {"section": "kb", "status": "KB dinonaktifkan", "sources": [], "ditolak": ditolak}
+    if kb.get("kelas") != "tidak_ada" and kb.get("sumber"):
+        try:
+            contoh = contoh_refs(kb["sumber"])
+        except Exception as exc:  # noqa: BLE001
+            log.info("Contoh KB tidak dapat dibaca: %s", exc)
+            contoh = {}
+        if any((v or "").strip() for v in contoh.values()):
+            sumber = kb["sumber"]
+            judul_sumber = (source_profile(sumber).get("judul") or "").strip() or sumber.get("filename", "")
+            return contoh, f"Disusun AI dengan contoh: {judul_sumber}", {
+                "section": "kb", "status": "contoh dipakai",
+                "sources": [{"filename": sumber.get("filename"), "tingkat": kb.get("tingkat")}], "ditolak": ditolak}
+    return {}, LABEL_TANPA_ACUAN, {"section": "kb", "status": "tanpa contoh KB", "sources": [], "ditolak": ditolak}
 
 
 def parse_jangka_hari(*texts: str) -> int | None:
@@ -124,6 +144,7 @@ def build_paket(content: dict, meta: dict) -> dict:
         "jenis_pengadaan": meta["jenis_pengadaan"],
         "ruang_lingkup": {"judul_bagian": "LINGKUP PEKERJAAN", "subbab": subbab, "teks": lingkup_teks(subbab)},
         "jangka_waktu_hari": meta.get("jangka_waktu_hari"),
+        "sub_jenis": meta.get("sub_jenis"),
         "sumber": "rks-generator",
     }
 
@@ -142,6 +163,7 @@ def write_artifact(content: dict, meta: dict, folder: Path, artifact_id: str, *,
                else {"available": False, "message": "Preview belum dirender."})
     issues = [{"page": None, "message": "Nilai dalam kurung siku ([...]) belum diketahui dan wajib dilengkapi sebelum dokumen dipakai."},
               {"page": None, "message": "KBUP dan KBLI pada cover adalah usulan otomatis dan perlu dicek."}]
+    issues.extend(meta.get("leak_issues", []))
     if not preview.get("available"):
         issues.append({"page": None, "message": preview.get("message", "Preview PDF belum tersedia; tinjau isi per bab.")})
     manifest = {
@@ -156,7 +178,7 @@ def write_artifact(content: dict, meta: dict, folder: Path, artifact_id: str, *,
         "boq_note": "Struktur Unpriced BoQ tersedia pada Lampiran III; harga satuan diisi pada tahap penawaran/tender.",
         "message": "Draf RKS tersusun per bab. Periksa nilai dalam kurung siku dan usulan KBUP/KBLI.",
         "compose": {k: meta.get(k) for k in ("judul", "kualifikasi_csms", "golongan_usaha", "jenis_pengadaan",
-                                              "jenis_metode", "jangka_waktu_hari", "pendukung", "use_kb")},
+                                              "jenis_metode", "jangka_waktu_hari", "pendukung", "use_kb", "sub_jenis")},
         "content": content, "paket": build_paket(content, meta),
         **extra_data,
     }
@@ -174,11 +196,18 @@ def compose_rks(judul: str, kualifikasi_csms: str, golongan_usaha: str,
     judul, csms, golongan = validate_form(judul, kualifikasi_csms, golongan_usaha)
     n = len(CHAPTERS)
     jobs.report_progress("Mengklasifikasi jenis pengadaan dan membaca dokumen pendukung", 3)
+    kb = match_kb(judul)
+    sub = classify_sub_jenis(judul)
     klas = classify_jenis_pengadaan(judul)
     pendukung, support_text = read_support(support_files or [])
-    jobs.report_progress("Mengumpulkan referensi (knowledge base dan dokumen pendukung)", 8)
-    refs, evidence = collect_refs(judul, support_text, use_kb)
-    ctx = Ctx(judul, csms, golongan, klas["jenis"], parse_jangka_hari(judul, support_text), refs)
+    jobs.report_progress("Mengumpulkan referensi (contoh KB dan dokumen pendukung)", 8)
+    contoh, label, kb_evidence = _contoh_kb(kb, use_kb)
+    evidence = [kb_evidence]
+    dukung = pendukung_refs(support_text)
+    refs = {key: {"pendukung": dukung[key], "contoh_kb": contoh.get(key, "")}
+            for key in ("umum", "lingkup", "evaluasi", "ketentuan")}
+    ctx = Ctx(judul, csms, golongan, klas["jenis"], parse_jangka_hari(judul, support_text), refs,
+              sub_jenis=sub["sub_jenis"])
 
     content: dict = {}
     bab_status: list[dict] = []
@@ -221,19 +250,26 @@ def compose_rks(judul: str, kualifikasi_csms: str, golongan_usaha: str,
     step(6, "lampiran_ii", titles["lampiran_ii"], lampiran_ii)
     step(7, "lampiran_iii", titles["lampiran_iii"], lambda: chapters.gen_lampiran_iii(ctx))
 
+    lokasi_kb = source_profile(kb["sumber"])["lokasi"] if contoh and kb.get("sumber") else []
+    allowed_text = "\n".join((judul, support_text))
+    content, leak_issues = guard_leakage(content, "\n".join(contoh.values()), allowed_text, lokasi_kb)
+
     jobs.report_progress("Membuat DOCX dan preview", 93)
     artifact_id = uuid4().hex
     folder = output_dir / artifact_id
     folder.mkdir(parents=True)
     meta = {"judul": judul, "kualifikasi_csms": csms, "golongan_usaha": golongan, "jenis_pengadaan": ctx.jenis,
             "jenis_metode": klas, "jangka_waktu_hari": ctx.jangka_waktu_hari, "pendukung": pendukung,
-            "use_kb": use_kb, "evidence": evidence}
-    (folder / "context.json").write_text(json.dumps({"refs": refs}, ensure_ascii=False), encoding="utf-8")
+            "use_kb": use_kb, "evidence": evidence, "sub_jenis": sub["sub_jenis"],
+            "leak_issues": leak_issues}
+    (folder / "context.json").write_text(
+        json.dumps({"refs": refs, "sub_jenis": sub["sub_jenis"], "label_sumber": label}, ensure_ascii=False),
+        encoding="utf-8")
     manifest = write_artifact(content, meta, folder, artifact_id, render_preview=render_preview, extra={
         "versi": 1, "parent_artifact_id": None, "root_artifact_id": artifact_id,
         "riwayat": [{"versi": 1, "artifact_id": artifact_id, "dibuat": _now(), "instruksi": None,
                      "bagian_diubah": ["semua"]}],
-        "bab_status": bab_status})
+        "bab_status": bab_status, "label_sumber": label, "kb_match": kb, "sub_jenis": sub["sub_jenis"]})
     jobs.report_progress("Selesai", 100)
     return manifest
 

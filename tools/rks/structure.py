@@ -6,7 +6,7 @@ placeholder dalam kurung siku, tidak pernah angka atau nama karangan.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 CSMS_LEVELS = ("Tinggi", "Sedang", "Rendah")
 GOLONGAN = ("Kecil", "Menengah", "Besar")
@@ -15,6 +15,11 @@ CSMS_ENGLISH = {"Tinggi": "High", "Sedang": "Medium", "Rendah": "Low"}
 
 # Butir yang nilainya ditetapkan pengguna; tidak diubah oleh LLM.
 LOCKED_LABELS = ("Judul Pengadaan", "Jenis Pengadaan", "Golongan Usaha Penyedia", "Persyaratan Risiko/CSMS")
+
+# Placeholder entitas & lokasi (kontrak-01 §5.4a). P0: hanya definisi; dipakai Paket C dan D.
+ENTITAS_PLACEHOLDER = "[Entitas Pemberi Kerja]"
+LOKASI_PLACEHOLDER = "[Lokasi Pekerjaan]"
+UNIT_KERJA_PLACEHOLDER = "[UNIT KERJA]\n[REGIONAL / UNIT OPERASI]\n[ENTITAS PEMBERI KERJA]"
 
 CHAPTERS = (
     ("cover", "Cover, KBUP, dan KBLI"),
@@ -35,6 +40,7 @@ class Ctx:
     jenis: str
     jangka_waktu_hari: int | None = None
     refs: dict = field(default_factory=dict)  # {"umum": "...", "lingkup": "...", "evaluasi": "..."}
+    sub_jenis: str | None = None  # enum taxonomy.SUB_JENIS; None = perilaku lama per `jenis`
 
     @property
     def objek(self) -> str:
@@ -135,12 +141,12 @@ def baseline_cover(ctx: Ctx) -> dict:
     return {
         "judul": ctx.judul,
         "nomor_rks": "[Nomor RKS]",
-        "unit_kerja": "REL. & PROJECT DEV.\n[REGIONAL / UNIT OPERASI]\nPT PERTAMINA PATRA NIAGA",
+        "unit_kerja": UNIT_KERJA_PLACEHOLDER,
         "mata_anggaran": "[ABI RKAP / ABO — Tahun Anggaran]",
         "revisi": "00",
         "tanggal": "[Bulan Tahun]",
         "ppc_pr_no": "[No. PPC / PR]",
-        "lokasi_ringkas": "[Lokasi Pekerjaan — Integrated Terminal / Fuel Terminal]",
+        "lokasi_ringkas": LOKASI_PLACEHOLDER,
         "jenis_pengadaan": ctx.jenis,
         "kualifikasi_csms": ctx.csms,
         "golongan_usaha": ctx.golongan,
@@ -236,7 +242,7 @@ def baseline_evaluasi(ctx: Ctx) -> list[dict]:
             for i, (k, p, d, w) in enumerate(chosen, 1)]
 
 
-def _standar_teknis_rows(ctx: Ctx) -> list[dict]:
+def _standar_teknis_rows_lama(ctx: Ctx) -> list[dict]:
     if ctx.jenis == "Barang":
         rows = [
             ("UU No. 1 Tahun 1970 & Regulasi TKDN", "Keselamatan Kerja serta Ketentuan Tingkat Komponen Dalam Negeri (TKDN) Nasional"),
@@ -244,7 +250,7 @@ def _standar_teknis_rows(ctx: Ctx) -> list[dict]:
             ("ISO 45001:2018", "Occupational Health and Safety Management Systems dalam Pengiriman dan Handling Barang"),
             ("SNI Terkait", "Standar Nasional Indonesia untuk Mutu Material, Peralatan, dan Pengujian Kesesuaian"),
             ("API / ASME / ANSI / IEC", "Standar Internasional Desain, Manufaktur, dan Factory Acceptance Test (FAT) sesuai Jenis Barang"),
-            ("Pedoman Pengadaan & CSMS Pertamina", "Ketentuan Tata Kerja Pengadaan Barang/Jasa dan CSMS PT Pertamina Patra Niaga"),
+            ("Pedoman Pengadaan & CSMS Pertamina", f"Ketentuan Tata Kerja Pengadaan Barang/Jasa dan CSMS {ENTITAS_PLACEHOLDER}"),
         ]
     elif ctx.jenis == "Barang & Jasa":
         rows = [
@@ -253,7 +259,7 @@ def _standar_teknis_rows(ctx: Ctx) -> list[dict]:
             ("ISO 45001:2018", "Occupational Health and Safety Management Systems"),
             ("SNI & Ketentuan TKDN", "Standar Nasional Indonesia serta Ketentuan Tingkat Komponen Dalam Negeri yang Berlaku"),
             ("API / ASME / ANSI / IEC", "Standar Internasional Desain, Manufaktur, Instalasi, serta Pengujian FAT dan SAT"),
-            ("Pedoman Pengadaan & CSMS Pertamina", "Tata Kerja Pengadaan Barang/Jasa dan Contractor Safety Management System PT Pertamina Patra Niaga"),
+            ("Pedoman Pengadaan & CSMS Pertamina", f"Tata Kerja Pengadaan Barang/Jasa dan Contractor Safety Management System {ENTITAS_PLACEHOLDER}"),
         ]
     else:
         rows = [
@@ -262,7 +268,7 @@ def _standar_teknis_rows(ctx: Ctx) -> list[dict]:
             ("ISO 9001:2015", "Quality Management Systems — Persyaratan Sistem Manajemen Mutu Pekerjaan"),
             ("SNI Terkait", "Standar Nasional Indonesia yang Relevan dengan Disiplin Pekerjaan pada Lingkup Kerja"),
             ("API / ASME / ANSI / IEC", "Standar Internasional Konstruksi, Inspeksi, dan Pengujian sesuai Karakteristik Pekerjaan"),
-            ("Pedoman TKO/TKI & CSMS Pertamina", "Tata Kerja Organisasi HSSE dan Contractor Safety Management System PT Pertamina Patra Niaga"),
+            ("Pedoman TKO/TKI & CSMS Pertamina", f"Tata Kerja Organisasi HSSE dan Contractor Safety Management System {ENTITAS_PLACEHOLDER}"),
         ]
     return [{"no": i, "kode": kode, "judul": judul} for i, (kode, judul) in enumerate(rows, 1)]
 
@@ -271,14 +277,14 @@ def baseline_lampiran_i(ctx: Ctx) -> list[dict]:
     o = ctx.objek
     parts = [
         ("Penjelasan Umum",
-         f"Pertamina Patra Niaga membutuhkan pelaksanaan pengadaan \"{o}\" guna menjaga keandalan operasional, "
+         f"{ENTITAS_PLACEHOLDER} membutuhkan pelaksanaan pengadaan \"{o}\" guna menjaga keandalan operasional, "
          "keselamatan fasilitas, kepatuhan regulasi, dan kesinambungan layanan distribusi energi.\n"
          "Parameter umum paket pengadaan ini dirangkum sebagai berikut:\n"
          f"a. Nama Paket Pekerjaan: {o}\n"
          f"b. Jenis Pengadaan: {ctx.jenis}\n"
          f"c. Golongan Usaha Penyedia: Usaha {ctx.golongan}\n"
          f"d. Kualifikasi Risiko / CSMS: {ctx.csms_text}\n"
-         "e. Lokasi Pekerjaan: [Lokasi Pekerjaan — Integrated Terminal / Fuel Terminal]\n"
+         f"e. Lokasi Pekerjaan: {LOKASI_PLACEHOLDER}\n"
          f"f. Jangka Waktu Pelaksanaan: {_jangka(ctx)}\n"
          "g. Sumber Anggaran / Mata Anggaran: [ABI RKAP / ABO — Tahun Anggaran]\n"
          "h. Nomor Referensi PPC / PR: [No. PPC / PR]\n"
@@ -298,7 +304,7 @@ def baseline_lampiran_i(ctx: Ctx) -> list[dict]:
          "Seluruh dokumen penawaran, korespondensi administrasi, pelaporan kemajuan, dan Berita Acara Serah Terima "
          "wajib merujuk secara konsisten pada judul pekerjaan ini beserta nomor kontrak yang ditetapkan kemudian."),
         ("Lokasi Pekerjaan",
-         "Lokasi pelaksanaan atau penyerahan hasil pekerjaan berada di: [Lokasi Pekerjaan — Integrated Terminal / Fuel Terminal].\n"
+         f"Lokasi pelaksanaan atau penyerahan hasil pekerjaan berada di: {LOKASI_PLACEHOLDER}.\n"
          "Penyedia wajib melakukan peninjauan lapangan (site visit) apabila dijadwalkan pada masa penjelasan pekerjaan "
          "serta dianggap telah memahami kondisi geografis, akses masuk kendaraan/peralatan, ketersediaan utilitas, area "
          "kerja terbatas, dan seluruh batasan operasional fasilitas Pertamina yang sedang beroperasi aktif."),
@@ -312,12 +318,12 @@ def baseline_lampiran_i(ctx: Ctx) -> list[dict]:
         ("Referensi dan Standar Teknis",
          f"Seluruh tahapan pelaksanaan \"{o}\" wajib mengacu pada peraturan perundang-undangan Republik Indonesia yang "
          "berlaku, standar nasional (SNI), standar internasional yang relevan, serta pedoman teknis dan Tata Kerja "
-         "Organisasi/Individu (TKO/TKI) HSSE PT Pertamina Patra Niaga.\n"
+         f"Organisasi/Individu (TKO/TKI) HSSE {ENTITAS_PLACEHOLDER}.\n"
          "Apabila terdapat perbedaan ketentuan antar standar, standar dengan persyaratan keselamatan dan mutu yang lebih "
          "ketat berlaku setelah mendapat persetujuan tertulis dari Direksi Pekerjaan."),
         ("Definisi dan Singkatan",
          "Untuk keseragaman penafsiran dalam RKS ini ditetapkan definisi dan singkatan sebagai berikut:\n"
-         "- Pemberi Kerja: PT Pertamina Patra Niaga sebagai pemilik dan pengguna hasil pekerjaan.\n"
+         f"- Pemberi Kerja: {ENTITAS_PLACEHOLDER} sebagai pemilik dan pengguna hasil pekerjaan.\n"
          "- Penyedia: Badan usaha pemenang pengadaan yang terikat kontrak melaksanakan pekerjaan.\n"
          "- Direksi Pekerjaan: Pejabat yang ditunjuk Pemberi Kerja untuk memimpin dan mengendalikan pelaksanaan kontrak.\n"
          "- Pengawas Pekerjaan: Personel yang ditunjuk untuk mengawasi pelaksanaan teknis dan HSSE di lapangan.\n"
@@ -336,7 +342,7 @@ def baseline_lampiran_i(ctx: Ctx) -> list[dict]:
     return out
 
 
-def baseline_tabel_teknis(ctx: Ctx) -> dict:
+def _tabel_teknis_lama(ctx: Ctx) -> dict:
     if ctx.jenis == "Barang":
         personil = [
             {"no": 1, "jabatan": "Penanggung Jawab Supply / Account Coordinator",
@@ -453,7 +459,7 @@ def baseline_tabel_teknis(ctx: Ctx) -> dict:
     }
 
 
-def baseline_lampiran_iii(ctx: Ctx) -> dict:
+def _lampiran_iii_lama(ctx: Ctx) -> dict:
     o = ctx.objek
     if ctx.jenis == "Barang":
         rows = [
@@ -492,8 +498,262 @@ def baseline_lampiran_iii(ctx: Ctx) -> dict:
     }
 
 
+# ---- Isi bawaan format v2 per sub-jenis (kontrak-01 §5.4a) ----------------------------------------
+_SUB_BARU = ("pemeliharaan", "konsultansi", "layanan_lokasi", "angkutan_sewa", "ti")
+
+
+def _cabang(ctx: Ctx) -> tuple[str, Ctx]:
+    """Pilih cabang isi bawaan. Kembalikan (nama cabang, ctx untuk cabang lama bila berlaku).
+
+    "Barang & Jasa" -> cabang lama; sub_jenis baru -> cabang sub-jenis; konstruksi/barang -> cabang lama
+    "Jasa"/"Barang" persis; sub_jenis kosong -> perilaku lama per `jenis`.
+    """
+    if ctx.jenis == "Barang & Jasa":
+        return "lama", ctx
+    if ctx.sub_jenis in _SUB_BARU:
+        return ctx.sub_jenis, ctx
+    if ctx.sub_jenis == "konstruksi":
+        return "lama", replace(ctx, jenis="Jasa", sub_jenis=None)
+    if ctx.sub_jenis == "barang":
+        return "lama", replace(ctx, jenis="Barang", sub_jenis=None)
+    return "lama", ctx
+
+
+def _durasi_total(ctx: Ctx) -> str:
+    return f"Total {ctx.jangka_waktu_hari} hari kalender" if ctx.jangka_waktu_hari else "[Total Jangka Waktu Pelaksanaan]"
+
+
+def _personil(rows: list[tuple]) -> list[dict]:
+    return [{"no": i, "jabatan": j, "pengalaman": p, "pendidikan": d, "sertifikasi": s}
+            for i, (j, p, d, s) in enumerate(rows, 1)]
+
+
+def _milestone(ctx: Ctx, rows: list[tuple]) -> list[dict]:
+    out = []
+    for i, (tahapan, output) in enumerate(rows, 1):
+        durasi = _durasi_total(ctx) if i == len(rows) else f"[Durasi Tahap {i}]"
+        out.append({"no": i, "tahapan": tahapan, "durasi": durasi, "output": output})
+    return out
+
+
+def _abl(rows: list[tuple]) -> list[dict]:
+    return [{"no": i, "material": m, "spesifikasi": s, "approved_brand": b} for i, (m, s, b) in enumerate(rows, 1)]
+
+
+def _tabel_teknis_sub(ctx: Ctx, sub: str) -> dict:
+    if sub == "pemeliharaan":
+        base = _tabel_teknis_lama(replace(ctx, jenis="Jasa", sub_jenis=None))
+        base["milestone_jadwal"] = _milestone(ctx, [
+            ("Persiapan, Izin Kerja & Mobilisasi",
+             "Rencana HSSE, metode kerja, analisis risiko, izin kerja, serta kesiapan personel dan peralatan"),
+            ("Pemeriksaan Kondisi Awal & Penetapan Lingkup Perbaikan",
+             "Laporan kondisi awal, daftar temuan, dan lingkup perbaikan yang disetujui Direksi Pekerjaan"),
+            ("Pelaksanaan Pemeliharaan/Perbaikan",
+             "Kemajuan fisik sesuai lingkup yang disetujui serta laporan harian dan mingguan"),
+            ("Pengujian, Uji Fungsi & Serah Terima",
+             "Laporan hasil uji fungsi, dokumen akhir pekerjaan, dan Berita Acara Serah Terima"),
+        ])
+        return base
+    if sub == "konsultansi":
+        personil = _personil([
+            ("Ketua Tim (Team Leader)", "[Minimal pengalaman memimpin pekerjaan konsultansi sejenis]",
+             "[S1 / S2 bidang terkait]", "[Sertifikat keahlian sesuai bidang kajian]"),
+            ("Tenaga Ahli Utama [bidang]", "[Minimal pengalaman di bidang keahlian yang dibutuhkan]",
+             "[S1 / S2 bidang terkait]", "[Sertifikat keahlian utama / SKA terkait]"),
+            ("Tenaga Ahli Pendukung", "[Minimal pengalaman mendukung kajian atau perencanaan sejenis]",
+             "[S1 bidang terkait]", "[Sertifikat keahlian pendukung bila dipersyaratkan]"),
+            ("Asisten/Surveyor", "[Minimal pengalaman pengumpulan data atau survei lapangan]",
+             "[D3 / S1 terkait]", "[Sertifikat pelatihan survei atau pengolahan data bila ada]"),
+        ])
+        milestone = _milestone(ctx, [
+            ("Laporan Pendahuluan & Persetujuan Metodologi",
+             "Laporan pendahuluan, rencana kerja, dan persetujuan metodologi oleh Direksi Pekerjaan"),
+            ("Pengumpulan Data/Survei", "Data primer dan sekunder yang telah dikumpulkan dan diverifikasi"),
+            ("Analisis & Laporan Antara", "Hasil analisis awal dan laporan antara untuk dibahas bersama Pemberi Kerja"),
+            ("Laporan Akhir & Presentasi", "Laporan akhir yang telah direvisi, bahan presentasi, dan Berita Acara Penyelesaian"),
+        ])
+        abl = _abl([
+            ("[Perangkat Lunak/Alat Survei Pendukung]", "[Berlisensi atau terkalibrasi, sesuai kebutuhan kajian]",
+             "[Sesuai ketentuan lisensi atau sertifikat kalibrasi yang berlaku]"),
+            ("[Data & Literatur Acuan]", "[Sumber data resmi dan literatur yang dapat ditelusuri]",
+             "[Sumber resmi atau yang disetujui Direksi Pekerjaan]"),
+        ])
+    elif sub == "layanan_lokasi":
+        personil = _personil([
+            ("Koordinator/Supervisor Layanan", "[Minimal pengalaman mengelola layanan sejenis di lokasi industri]",
+             "[SMA / D3 / S1 terkait]", "[Sertifikat supervisor atau pelatihan layanan terkait]"),
+            ("Petugas Layanan [jenis layanan]", "[Minimal pengalaman melaksanakan layanan sejenis]",
+             "[SMA / SMK terkait]", "[Sertifikat pelatihan layanan sesuai bidang]"),
+            ("Petugas Cadangan", "[Minimal pengalaman melaksanakan layanan sejenis]",
+             "[SMA / SMK terkait]", "[Sertifikat pelatihan layanan sesuai bidang]"),
+            ("Petugas HSE", "[Minimal pengalaman pengawasan K3 di lingkungan industri]",
+             "[D3 / S1 K3 atau terkait]", "[Sertifikat K3 yang berlaku]"),
+        ])
+        milestone = _milestone(ctx, [
+            ("Mobilisasi & Orientasi Lokasi", "Personel dan peralatan siap, induksi keselamatan, dan orientasi area kerja"),
+            ("Layanan Berjalan", "Layanan terlaksana sesuai jadwal dan standar tingkat layanan, laporan harian"),
+            ("Evaluasi Kinerja/SLA Berkala", "Laporan evaluasi kinerja berkala dan tindak lanjut atas temuan"),
+            ("Demobilisasi & Serah Terima", "Area kerja dikembalikan, inventaris diserahkan, dan Berita Acara Serah Terima"),
+        ])
+        abl = _abl([
+            ("[Peralatan Kerja Layanan]", "[Laik pakai, sesuai kebutuhan layanan, dan terawat]",
+             "[Sesuai standar mutu layanan dan persetujuan Direksi Pekerjaan]"),
+            ("[Bahan Habis Pakai]", "[Memenuhi standar mutu dan keamanan bahan, tersedia sesuai kebutuhan]",
+             "[Merek atau produk setara yang disetujui Direksi Pekerjaan]"),
+            ("[Seragam & APD]", "[Sesuai jenis layanan dan ketentuan keselamatan di lokasi]",
+             "[Sesuai standar keselamatan dan regulasi yang berlaku]"),
+        ])
+    elif sub == "angkutan_sewa":
+        personil = _personil([
+            ("Koordinator Armada", "[Minimal pengalaman mengelola armada atau layanan angkutan sejenis]",
+             "[D3 / S1 terkait]", "[Sertifikat manajemen armada atau keselamatan transportasi]"),
+            ("Pengemudi/Operator", "[Minimal pengalaman mengoperasikan armada sejenis]",
+             "[SMA / SMK terkait]", "[SIM atau sertifikat operator sesuai jenis armada]"),
+            ("Mekanik", "[Minimal pengalaman perawatan armada sejenis]",
+             "[SMK / D3 teknik terkait]", "[Sertifikat kompetensi mekanik bila dipersyaratkan]"),
+        ])
+        milestone = _milestone(ctx, [
+            ("Penyerahan Armada & Inspeksi Kelaikan", "Armada diserahkan, hasil inspeksi kelaikan, dan dokumen armada lengkap"),
+            ("Operasional Berjalan", "Armada beroperasi sesuai kebutuhan, laporan penggunaan dan catatan perjalanan"),
+            ("Pemeliharaan Berkala & Evaluasi SLA", "Catatan perawatan berkala dan laporan evaluasi pemenuhan tingkat layanan"),
+            ("Pengembalian Armada", "Armada dikembalikan dalam kondisi sesuai ketentuan dan Berita Acara Pengembalian"),
+        ])
+        abl = _abl([
+            ("[Armada Utama (jenis kendaraan/alat)]", "[Sesuai jenis, kapasitas, dan usia maksimal pada Lampiran II]",
+             "[Sesuai merek dan tipe yang disetujui Direksi Pekerjaan]"),
+            ("[Armada Pengganti]", "[Setara atau lebih baik dari armada utama, tersedia dalam waktu yang ditetapkan]",
+             "[Sesuai merek dan tipe yang disetujui Direksi Pekerjaan]"),
+            ("[Perlengkapan Keselamatan Armada]", "[Lengkap dan laik sesuai ketentuan keselamatan yang berlaku]",
+             "[Sesuai standar keselamatan dan regulasi yang berlaku]"),
+        ])
+    else:  # ti
+        personil = _personil([
+            ("Project Manager TI", "[Minimal pengalaman memimpin proyek TI sejenis]",
+             "[S1 Teknik Informatika / Sistem Informasi / terkait]", "[Sertifikat manajemen proyek TI]"),
+            ("System Analyst", "[Minimal pengalaman analisis kebutuhan dan perancangan sistem]",
+             "[S1 Teknik Informatika / Sistem Informasi / terkait]", "[Sertifikat analisis bisnis atau arsitektur sistem]"),
+            ("Developer/Engineer", "[Minimal pengalaman pengembangan atau konfigurasi sistem sejenis]",
+             "[S1 / D3 bidang TI]", "[Sertifikat teknologi yang digunakan]"),
+            ("QA/Tester", "[Minimal pengalaman pengujian perangkat lunak]",
+             "[S1 / D3 bidang TI]", "[Sertifikat pengujian perangkat lunak bila ada]"),
+            ("Helpdesk/Support", "[Minimal pengalaman dukungan pengguna dan penanganan insiden]",
+             "[D3 / S1 bidang TI]", "[Sertifikat layanan TI bila ada]"),
+        ])
+        milestone = _milestone(ctx, [
+            ("Analisis Kebutuhan & Desain", "Dokumen kebutuhan, rancangan sistem, dan persetujuan Direksi Pekerjaan"),
+            ("Pengembangan/Konfigurasi", "Sistem terbangun atau terkonfigurasi, demo berkala, dan laporan kemajuan"),
+            ("UAT & Migrasi Data", "Hasil UAT bersama pengguna, data termigrasi, dan perbaikan temuan"),
+            ("Go-Live & Dukungan Purna", "Sistem beroperasi, dokumentasi dan pelatihan pengguna, serta Berita Acara Serah Terima"),
+        ])
+        abl = _abl([
+            ("[Lisensi Perangkat Lunak]", "[Berlisensi resmi, sesuai kebutuhan sistem dan jumlah pengguna]",
+             "[Sesuai produk dan versi yang disetujui Direksi Pekerjaan]"),
+            ("[Perangkat Keras/Infrastruktur]", "[Sesuai kebutuhan kinerja dan ketersediaan sistem]",
+             "[Sesuai merek dan tipe yang disetujui Direksi Pekerjaan]"),
+            ("[Layanan Cloud/Hosting]", "[Memenuhi persyaratan keamanan data dan ketersediaan layanan]",
+             "[Sesuai penyedia layanan yang disetujui Direksi Pekerjaan]"),
+        ])
+    base = _tabel_teknis_lama(replace(ctx, jenis="Jasa", sub_jenis=None))
+    base["personil_inti"], base["milestone_jadwal"], base["spesifikasi_abl"] = personil, milestone, abl
+    return base
+
+
+def baseline_tabel_teknis(ctx: Ctx) -> dict:
+    cabang, c = _cabang(ctx)
+    return _tabel_teknis_lama(c) if cabang == "lama" else _tabel_teknis_sub(ctx, cabang)
+
+
+_BOQ_SUB = {
+    "konsultansi": [
+        ("I", "Biaya Personil (Tenaga Ahli)", "[Vol]", "[OB]"),
+        ("II", "Biaya Non-Personil", "[Vol]", "[Sat]"),
+        ("III", "Survei/Pengumpulan Data", "[Vol]", "[Sat]"),
+        ("IV", "Pelaporan & Presentasi", "1", "Ls"),
+    ],
+    "layanan_lokasi": [
+        ("I", "Biaya Personil per Bulan", "[Vol]", "[OB]"),
+        ("II", "Bahan Habis Pakai", "[Vol]", "[Sat]"),
+        ("III", "Peralatan Kerja", "[Vol]", "[Sat]"),
+        ("IV", "Seragam & APD", "[Vol]", "[Sat]"),
+        ("V", "Biaya Manajemen", "1", "Ls"),
+    ],
+    "angkutan_sewa": [
+        ("I", "Sewa Armada", "[Vol]", "[unit-bulan]"),
+        ("II", "Pengemudi/Operator", "[Vol]", "[OB]"),
+        ("III", "Pemeliharaan & Armada Pengganti", "1", "Ls"),
+        ("IV", "Asuransi", "1", "Ls"),
+    ],
+    "ti": [
+        ("I", "Analisis & Desain", "1", "Ls"),
+        ("II", "Pengembangan/Konfigurasi", "[Vol]", "[Sat]"),
+        ("III", "Lisensi & Infrastruktur", "[Vol]", "[Sat]"),
+        ("IV", "Pelatihan Pengguna", "[Vol]", "[Sat]"),
+        ("V", "Dukungan & Pemeliharaan", "[Vol]", "[Sat]"),
+    ],
+}
+
+
+def baseline_lampiran_iii(ctx: Ctx) -> dict:
+    cabang, c = _cabang(ctx)
+    if cabang == "lama":
+        return _lampiran_iii_lama(c)
+    base = _lampiran_iii_lama(replace(ctx, jenis="Jasa", sub_jenis=None))
+    if cabang == "pemeliharaan":
+        rows = [
+            ("I", "Persiapan, Mobilisasi, Izin Kerja, dan Penerapan HSSE", "1", "Ls"),
+            ("II", "Pemeriksaan Kondisi Awal", "1", "Ls"),
+            ("III", f"Pekerjaan Pemeliharaan/Perbaikan Utama: {ctx.objek}", "[Vol]", "[Sat]"),
+            ("IV", "Penggantian Suku Cadang/Material", "[Vol]", "[Sat]"),
+            ("V", "Pengujian & Dokumen Akhir", "1", "Ls"),
+        ]
+    else:
+        rows = _BOQ_SUB[cabang]
+    base["items"] = [{"no": no, "uraian": uraian, "volume": vol, "satuan": sat,
+                      "material": "[Diisi Penawar]", "jasa": "[Diisi Penawar]"} for no, uraian, vol, sat in rows]
+    return base
+
+
+_STANDAR_SUB = {
+    "konsultansi": [
+        ("Pedoman Pengadaan & CSMS Pertamina", "Ketentuan Tata Kerja Pengadaan Barang/Jasa dan CSMS {E}"),
+        ("ISO 9001:2015", "Quality Management Systems — Persyaratan Sistem Manajemen Mutu Pekerjaan Konsultansi"),
+        ("Standar/Kode Etik Profesi [bidang]", "Standar Keahlian dan Kode Etik Profesi yang Berlaku pada Bidang Pekerjaan"),
+        ("UU No. 27 Tahun 2022 (PDP)", "Pelindungan Data Pribadi dalam Pengumpulan dan Pengolahan Data Kajian"),
+    ],
+    "layanan_lokasi": [
+        ("UU No. 1 Tahun 1970", "Keselamatan Kerja dan Peraturan Pelaksanaan K3 Nasional"),
+        ("ISO 45001:2018", "Occupational Health and Safety Management Systems"),
+        ("Regulasi Ketenagakerjaan yang Berlaku", "Ketentuan Hubungan Kerja, Upah, dan Jaminan Sosial Tenaga Kerja Penyedia"),
+        ("Standar Higiene/Mutu Layanan [bidang]", "Standar Mutu dan Higiene yang Relevan dengan Jenis Layanan di Lokasi"),
+        ("Pedoman CSMS Pertamina", "Contractor Safety Management System {E}"),
+    ],
+    "angkutan_sewa": [
+        ("UU No. 22 Tahun 2009 (LLAJ)", "Lalu Lintas dan Angkutan Jalan serta Peraturan Pelaksanaannya"),
+        ("ISO 39001", "Road Traffic Safety Management Systems — Sistem Manajemen Keselamatan Lalu Lintas Jalan"),
+        ("ISO 45001:2018", "Occupational Health and Safety Management Systems"),
+        ("Pedoman CSMS & Defensive Driving Pertamina", "Contractor Safety Management System dan Pelatihan Mengemudi Defensif {E}"),
+    ],
+    "ti": [
+        ("ISO/IEC 27001", "Information Security Management Systems — Persyaratan Sistem Manajemen Keamanan Informasi"),
+        ("ISO/IEC 25010", "Systems and Software Quality Models — Model Mutu Sistem dan Perangkat Lunak"),
+        ("UU No. 27 Tahun 2022 (PDP)", "Pelindungan Data Pribadi dalam Pengelolaan Sistem dan Data Pengguna"),
+        ("PP No. 71 Tahun 2019 (PSTE)", "Penyelenggaraan Sistem dan Transaksi Elektronik"),
+    ],
+}
+
+
+def _standar_teknis_rows(ctx: Ctx) -> list[dict]:
+    cabang, c = _cabang(ctx)
+    if cabang == "pemeliharaan":
+        return _standar_teknis_rows_lama(replace(ctx, jenis="Jasa", sub_jenis=None))
+    if cabang == "lama":
+        return _standar_teknis_rows_lama(c)
+    return [{"no": i, "kode": kode, "judul": judul.replace("{E}", ENTITAS_PLACEHOLDER)}
+            for i, (kode, judul) in enumerate(_STANDAR_SUB[cabang], 1)]
+
+
 # ---- Lampiran II: katalog subbab ------------------------------------------------------------------
-def _templates(ctx: Ctx) -> dict:
+def _templates_lama(ctx: Ctx) -> dict:
     o = ctx.objek
     tinggi = ctx.csms == "Tinggi"
     hsse_open = (
@@ -590,11 +850,127 @@ _SUBBAB_KEYS = {
 }
 
 
+def _templates_sub(ctx: Ctx) -> dict:
+    """Template subbab Lampiran II untuk sub-jenis di luar konstruksi/barang (kontrak-01 §5.4)."""
+    o = ctx.objek
+    return {
+        "kondisi_awal": ("Pemeriksaan Kondisi Awal",
+                         f"Sebelum pekerjaan perbaikan atau pemeliharaan \"{o}\" dimulai, Penyedia bersama Direksi Pekerjaan melakukan inspeksi awal terhadap kondisi aset di lokasi.\n"
+                         "Seluruh temuan dicatat dan didokumentasikan dengan foto, pengukuran, dan data pendukung lain yang relevan.\n"
+                         "Penyedia menyusun laporan kondisi awal yang menjadi dasar penetapan lingkup pekerjaan dan disetujui Direksi Pekerjaan sebelum kegiatan utama dimulai.\n"
+                         "Hasil inspeksi awal: [ringkasan kondisi awal yang diketahui]."),
+        "metodologi": ("Pendekatan dan Metodologi",
+                       f"Penyedia menguraikan pendekatan kerja untuk menyelesaikan \"{o}\", mencakup tahapan kegiatan, sumber data yang digunakan, dan cara analisis.\n"
+                       "Tahapan utama pekerjaan: [tahapan pekerjaan konsultansi].\n"
+                       "Data yang digunakan harus berasal dari sumber yang dapat ditelusuri dan disepakati dengan Pemberi Kerja.\n"
+                       "Metodologi wajib disampaikan secara tertulis dan disetujui Direksi Pekerjaan sebelum pekerjaan lapangan atau analisis dimulai."),
+        "tenaga_ahli": ("Tenaga Ahli",
+                        "Penyedia menyediakan tenaga ahli sesuai kebutuhan pekerjaan dengan posisi: [daftar posisi tenaga ahli].\n"
+                        "Setiap tenaga ahli wajib memenuhi kualifikasi pendidikan, sertifikasi, dan pengalaman minimal yang tercantum pada tabel personil inti.\n"
+                        "Penggantian tenaga ahli tidak diperbolehkan tanpa persetujuan tertulis Direksi Pekerjaan, dan pengganti harus berkualifikasi setara atau lebih tinggi.\n"
+                        "Penyedia wajib memastikan keterlibatan tenaga ahli sesuai penugasan dan jadwal yang disepakati."),
+        "keluaran": ("Keluaran dan Laporan",
+                     "Penyedia wajib menyerahkan laporan pendahuluan, laporan antara, dan laporan akhir sesuai jadwal pekerjaan.\n"
+                     "Format laporan mengikuti ketentuan Direksi Pekerjaan, dengan jumlah salinan cetak dan digital sebanyak [jumlah].\n"
+                     "Setiap laporan diserahkan untuk ditelaah, dan Penyedia wajib memperbaiki sesuai masukan Direksi Pekerjaan.\n"
+                     "Mekanisme persetujuan: laporan dianggap diterima setelah mendapat persetujuan tertulis dari Direksi Pekerjaan."),
+        "kerahasiaan": ("Kerahasiaan dan Kepemilikan Data",
+                        "Seluruh data, informasi, dan hasil pekerjaan yang dihasilkan dalam kontrak ini merupakan milik Pemberi Kerja.\n"
+                        "Penyedia dilarang mempublikasikan, mengungkapkan, atau menggunakan data tersebut untuk kepentingan lain tanpa persetujuan tertulis Pemberi Kerja.\n"
+                        "Pada akhir kontrak Penyedia wajib mengembalikan seluruh data dan dokumen, serta menghapus salinan yang tidak diperlukan.\n"
+                        "Kewajiban kerahasiaan berlaku selama [masa kerahasiaan] setelah kontrak berakhir."),
+        "sla": ("Standar Tingkat Layanan (SLA)",
+                f"Layanan \"{o}\" wajib memenuhi standar tingkat layanan (Service Level Agreement) yang ditetapkan Pemberi Kerja.\n"
+                "Indikator layanan dan target yang harus dicapai: [indikator dan target].\n"
+                "Waktu respons terhadap permintaan atau keluhan: [waktu respons].\n"
+                "Pengukuran SLA dilakukan secara berkala berdasarkan catatan layanan dan hasil verifikasi Pengawas Pekerjaan."),
+        "shift": ("Jadwal Kerja dan Shift",
+                  "Penyedia melaksanakan layanan sesuai jam layanan yang ditetapkan, yaitu [jam layanan].\n"
+                  "Pembagian shift dan penempatan personel disusun Penyedia dan disetujui Direksi Pekerjaan sebelum layanan dimulai.\n"
+                  "Penyedia wajib menyiapkan personel cadangan agar layanan tetap berjalan penuh bila terjadi absensi, cuti, atau pergantian personel.\n"
+                  "Seluruh personel wajib mematuhi aturan akses dan jam kerja di lokasi."),
+        "peralatan_bahan": ("Peralatan dan Bahan Habis Pakai",
+                            "Penyedia menyediakan seluruh peralatan kerja dan bahan habis pakai yang diperlukan, dengan daftar minimal: [daftar peralatan].\n"
+                            "Peralatan harus laik pakai, terawat, dan aman digunakan. Bahan habis pakai harus memenuhi standar mutu dan keamanan yang berlaku.\n"
+                            "Peralatan atau bahan yang rusak atau tidak memenuhi standar wajib diganti segera atas biaya Penyedia.\n"
+                            "Daftar peralatan dan bahan disampaikan kepada Direksi Pekerjaan untuk disetujui sebelum layanan dimulai."),
+        "kinerja": ("Evaluasi Kinerja dan Penalti Layanan",
+                    "Pemberi Kerja mengevaluasi kinerja Penyedia secara berkala setiap [periode] berdasarkan indikator SLA.\n"
+                    "Penilaian mencakup ketepatan layanan, kualitas hasil, kehadiran personel, dan kepatuhan HSSE.\n"
+                    "Apabila target SLA tidak tercapai, Pemberi Kerja berhak melakukan potongan pembayaran sebesar [besaran] sesuai ketentuan kontrak.\n"
+                    "Penyedia wajib menyampaikan rencana perbaikan atas hasil evaluasi yang belum memenuhi target."),
+        "armada": ("Spesifikasi Armada",
+                   f"Armada yang disediakan untuk \"{o}\" harus memenuhi spesifikasi berikut: jenis dan jumlah [jenis dan jumlah armada].\n"
+                   "Usia armada tidak melebihi [usia maksimal] pada saat penyerahan.\n"
+                   "Armada wajib dalam kondisi laik jalan atau laik operasi, dilengkapi dokumen kepemilikan, pajak, dan surat kelaikan yang masih berlaku.\n"
+                   "Pemberi Kerja berhak memeriksa kondisi armada sebelum dan selama masa sewa."),
+        "pemeliharaan_armada": ("Pemeliharaan Armada dan Penggantian",
+                                "Penyedia bertanggung jawab atas perawatan berkala armada sesuai rekomendasi pabrikan agar selalu siap digunakan.\n"
+                                "Bila armada tidak dapat digunakan karena perawatan atau kerusakan, Penyedia wajib menyediakan armada pengganti setara dalam waktu [waktu].\n"
+                                "Penyedia menyimpan catatan perawatan setiap armada dan menyerahkannya kepada Direksi Pekerjaan bila diminta.\n"
+                                "Seluruh biaya perawatan dan penggantian menjadi tanggung jawab Penyedia."),
+        "asuransi": ("Asuransi dan Tanggung Jawab",
+                     "Penyedia wajib mengasuransikan armada, muatan, dan tanggung gugat pihak ketiga selama masa kontrak dengan nilai pertanggungan [nilai pertanggungan].\n"
+                     "Polis asuransi disampaikan kepada Direksi Pekerjaan sebelum armada digunakan.\n"
+                     "Kerugian atau kerusakan akibat kelalaian Penyedia, personelnya, atau armadanya menjadi tanggung jawab Penyedia sepenuhnya.\n"
+                     "Pemberi Kerja dibebaskan dari tuntutan pihak ketiga yang timbul akibat operasional armada."),
+        "kebutuhan_fungsional": ("Kebutuhan Fungsional dan Nonfungsional",
+                                 f"Sistem atau perangkat untuk \"{o}\" harus memenuhi kebutuhan fungsional berikut: [daftar kebutuhan].\n"
+                                 "Penyedia mengidentifikasi kelompok pengguna beserta hak aksesnya bersama Pemberi Kerja.\n"
+                                 "Kebutuhan nonfungsional mencakup kinerja, ketersediaan, kemudahan penggunaan, dan keandalan sistem.\n"
+                                 "Perubahan kebutuhan hanya berlaku setelah disetujui tertulis oleh Direksi Pekerjaan."),
+        "arsitektur": ("Arsitektur dan Lingkungan Teknis",
+                       "Penyedia menyusun arsitektur sistem yang sesuai dengan lingkungan teknis Pemberi Kerja, yaitu [lingkungan server/cloud].\n"
+                       "Integrasi dengan sistem lain yang terkait: [sistem terkait].\n"
+                       "Teknologi yang digunakan harus mengikuti standar yang berlaku, didukung secara luas, dan dapat dipelihara oleh Pemberi Kerja.\n"
+                       "Rancangan arsitektur disetujui Direksi Pekerjaan sebelum pengembangan dimulai."),
+        "pengembangan": ("Metode Pengembangan",
+                         "Penyedia melaksanakan pekerjaan melalui tahapan analisis, desain, pengembangan, dan pengujian sesuai jadwal yang disepakati.\n"
+                         "Penyedia mendemonstrasikan hasil pekerjaan secara berkala kepada Pemberi Kerja, dengan frekuensi [frekuensi demo].\n"
+                         "Setiap perubahan kebutuhan dikelola melalui prosedur manajemen perubahan tertulis dan dinilai dampaknya terhadap jadwal dan biaya.\n"
+                         "Kode sumber dan dokumentasi pengembangan dikelola dengan pengendalian versi."),
+        "uji_golive": ("Pengujian dan Go-Live",
+                       "Penyedia melaksanakan pengujian penerimaan pengguna (UAT) bersama pengguna yang ditunjuk Pemberi Kerja.\n"
+                       "Migrasi data mencakup [cakupan data] dan wajib diverifikasi kelengkapan serta keakuratannya.\n"
+                       "Go-live hanya dilakukan setelah seluruh kriteria penerimaan terpenuhi dan disetujui Direksi Pekerjaan.\n"
+                       "Serah terima ditandai dengan penandatanganan Berita Acara Serah Terima."),
+        "dukungan": ("Dukungan dan Pemeliharaan Purna Implementasi",
+                     "Penyedia memberikan dukungan teknis dan pemeliharaan setelah go-live selama [masa dukungan].\n"
+                     "Insiden dilaporkan melalui kanal yang disepakati dan ditangani sesuai waktu respons yang ditetapkan dalam kontrak.\n"
+                     "Perbaikan atas cacat atau bug yang ditemukan selama masa dukungan menjadi tanggung jawab Penyedia tanpa biaya tambahan.\n"
+                     "Penyedia menyampaikan laporan dukungan secara berkala kepada Direksi Pekerjaan."),
+        "keamanan_data": ("Keamanan Informasi dan Perlindungan Data",
+                          "Penyedia wajib menerapkan kontrol akses berbasis peran, enkripsi data sesuai klasifikasinya, dan pencatatan aktivitas pengguna.\n"
+                          "Uji keamanan dilakukan sebelum go-live dan temuan kerentanan wajib diperbaiki sebelum sistem digunakan.\n"
+                          "Pengelolaan data pribadi harus mematuhi ketentuan pelindungan data pribadi yang berlaku: [ketentuan khusus data].\n"
+                          "Insiden keamanan informasi dilaporkan segera kepada Pemberi Kerja."),
+    }
+
+
+_SUBBAB_KEYS_SUB = {
+    "konstruksi": _SUBBAB_KEYS["Jasa"],
+    "pemeliharaan": ("umum", "persiapan", "kondisi_awal", "utama", "material", "metode", "mutu", "hsse", "jadwal", "serah"),
+    "konsultansi": ("umum", "metodologi", "tenaga_ahli", "keluaran", "jadwal", "kerahasiaan", "hsse", "serah"),
+    "layanan_lokasi": ("umum", "sla", "personel", "shift", "peralatan_bahan", "hsse", "kinerja", "jadwal"),
+    "angkutan_sewa": ("umum", "armada", "sla", "personel", "pemeliharaan_armada", "asuransi", "hsse", "jadwal"),
+    "ti": ("umum", "kebutuhan_fungsional", "arsitektur", "pengembangan", "uji_golive", "dok", "dukungan",
+           "keamanan_data", "jadwal", "serah"),
+    "barang": _SUBBAB_KEYS["Barang"],
+}
+
+
 def subbab_plan(ctx: Ctx) -> list[dict]:
     """Rencana subbab Lampiran II: [{key, nomor, judul}]."""
     templates = _templates(ctx)
-    keys = _SUBBAB_KEYS.get(ctx.jenis, _SUBBAB_KEYS["Jasa"])
+    if ctx.jenis != "Barang & Jasa" and ctx.sub_jenis in _SUBBAB_KEYS_SUB:
+        keys = _SUBBAB_KEYS_SUB[ctx.sub_jenis]
+    else:
+        keys = _SUBBAB_KEYS.get(ctx.jenis, _SUBBAB_KEYS["Jasa"])
     return [{"key": k, "nomor": f"II.{i}", "judul": templates[k][0]} for i, k in enumerate(keys, 1)]
+
+
+def _templates(ctx: Ctx) -> dict:
+    return {**_templates_lama(ctx), **_templates_sub(ctx)}
 
 
 def baseline_subbab(ctx: Ctx, key: str) -> str:

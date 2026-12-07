@@ -25,45 +25,45 @@ const PAGE = 'amandemen'
 // ditinggalkan saat berjalan, hasilnya tetap ditulis ke storage begitu respons tiba.
 const PENDING_MAX_MS = 3 * 60 * 1000
 
+// Nilai awal kosong: data proyek (nama, kontraktor, nilai, jadwal) tidak boleh berasal dari contoh IKN.
+// Template IKN mengisi form dari API (/contract-context/template_ikn).
 const DEFAULT_FORM = {
   contract_id: 'template_ikn',
-  project_name: 'Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara',
-  contract_ref: 'SP-068/PND900000/2024-S0',
-  contract_date: '25 April 2024',
-  amendment_level: 'Amendemen II',
+  project_name: '',
+  contract_ref: '',
+  contract_date: '',
+  amendment_level: 'Amendemen I',
   tanggal_amendemen: '',
   company_name: 'PT Pertamina Patra Niaga',
   company_office:
     'Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta',
-  company_rep_name: 'Riki Madyanto',
-  company_rep_title: 'Sr. Manager Opt. & Maint. Kalimantan',
-  contractor_name: 'PT PGAS Solution',
-  contractor_office: 'Jakarta Pusat dan berkantor pusat di Jakarta',
-  contractor_rep_name: 'Heru Indriatno',
-  contractor_rep_title: 'Direktur Teknik dan Pengembangan',
-  nilai_pekerjaan_baru: 28642900000,
-  tanggal_sp3mk: '14 Maret 2024',
-  nomor_sp3mk: 'SP3MK-007/PND900000/2024-S0',
-  durasi_bulan_pemeliharaan: 6,
-  tanggal_berlaku_amendemen: '04 September 2025',
-  mpp_hari: 839,
-  mpl_hari: 749,
-  mpa_hari: 90,
-  mpl_tanggal: '01 April 2026',
-  mpa_tanggal: '30 Juni 2026',
-  durasi_kontrak_hari: 180,
-  tanggal_akhir_kontrak: '25 Juni 2027',
-  lingkup_pekerjaan:
-    '2. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR adalah Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B-I AMENDEMEN II.',
-  tambahan_pekerjaan:
-    '3. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR Pengadaan 1 (Satu) Unit Pompa PMK Kap. 3000 GPM di IT Balikpapan dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B KONTRAK dengan penambahan terdapat dalam Lampiran B-I AMENDEMEN II.',
-  dasar_dokumen_text: [
-    'Surat KONTRAKTOR kepada PERUSAHAAN No.10150.S/DPPU-IKN/PGAS/XI/2025 tanggal 21 November 2025 perihal Revisi Penawaran Harga dan Waktu pada Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara;',
-    'Notulen Rapat No.NR-794/PND95C000/2025-S5 tanggal 13 Oktober 2025 perihal War Room dan Pembahasan Pengajuan Amendemen Pekerjaan Pembangunan DPPU Ibu Kota Nusantara (IKN) Penajam Paser Utara;',
-    'Notulen Rapat No.NR-950/PND95C000/2025-S5 tanggal 18 November 2025 perihal Pembahasan Pengajuan Amendemen Pekerjaan Pembangunan DPPU Ibu Kota Nusantara (IKN) Penajam Paser Utara;',
-    'Berita Acara Klarifikasi dan Negosiasi Amendemen Waktu dan Biaya No.951/PND95C000/2025-S5 tanggal 02 Desember 2025.',
-  ].join('\n'),
+  company_rep_name: '',
+  company_rep_title: '',
+  contractor_name: '',
+  contractor_office: '',
+  contractor_rep_name: '',
+  contractor_rep_title: '',
+  nilai_pekerjaan_baru: '',
+  tanggal_sp3mk: '',
+  nomor_sp3mk: '',
+  durasi_bulan_pemeliharaan: '',
+  tanggal_berlaku_amendemen: '',
+  mpp_hari: '',
+  mpl_hari: '',
+  mpa_hari: '',
+  mpl_tanggal: '',
+  mpa_tanggal: '',
+  durasi_kontrak_hari: '',
+  tanggal_akhir_kontrak: '',
+  lingkup_pekerjaan: '',
+  tambahan_pekerjaan: '',
+  dasar_dokumen_text: '',
 }
+
+// Nilai dari API bisa null/undefined: tampilkan sebagai string kosong.
+const orEmpty = (v) => (v === null || v === undefined ? '' : v)
+// Angka kosong dikirim sebagai null agar builder memberi placeholder.
+const numOrNull = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v))
 
 function formatRupiah(val) {
   const num = Number(val) || 0
@@ -129,40 +129,34 @@ export default function AmandemenPage() {
         setForm((prev) => ({
           ...prev,
           contract_id: contractId,
-          project_name: ctx.project_name || prev.project_name,
-          contract_ref: ctx.contract_ref || prev.contract_ref,
-          contract_date: ctx.contract_date || prev.contract_date,
-          amendment_level: ctx.amendment_level || prev.amendment_level,
-          tanggal_amendemen: ctx.tanggal_amendemen || prev.tanggal_amendemen,
+          project_name: orEmpty(ctx.project_name),
+          contract_ref: orEmpty(ctx.contract_ref),
+          contract_date: orEmpty(ctx.contract_date),
+          amendment_level: orEmpty(ctx.amendment_level),
+          tanggal_amendemen: orEmpty(ctx.tanggal_amendemen),
           company_name: ctx.company_name || prev.company_name,
           company_office: ctx.company_office || prev.company_office,
-          company_rep_name: ctx.company_rep_name || prev.company_rep_name,
-          company_rep_title: ctx.company_rep_title || prev.company_rep_title,
-          contractor_name: ctx.contractor_name || prev.contractor_name,
-          contractor_office: ctx.contractor_office || prev.contractor_office,
-          contractor_rep_name: ctx.contractor_rep_name || prev.contractor_rep_name,
-          contractor_rep_title: ctx.contractor_rep_title || prev.contractor_rep_title,
-          nilai_pekerjaan_baru: ctx.nilai_pekerjaan_baru || prev.nilai_pekerjaan_baru,
-          tanggal_sp3mk: ctx.tanggal_sp3mk || prev.tanggal_sp3mk,
-          nomor_sp3mk: ctx.nomor_sp3mk || prev.nomor_sp3mk,
-          durasi_bulan_pemeliharaan: ctx.durasi_bulan_pemeliharaan || prev.durasi_bulan_pemeliharaan,
-          tanggal_berlaku_amendemen: ctx.tanggal_berlaku_amendemen || prev.tanggal_berlaku_amendemen,
-          mpp_hari: ctx.mpp_hari || prev.mpp_hari,
-          mpl_hari: ctx.mpl_hari || prev.mpl_hari,
-          mpa_hari: ctx.mpa_hari || prev.mpa_hari,
-          mpl_tanggal: ctx.mpl_tanggal || prev.mpl_tanggal,
-          mpa_tanggal: ctx.mpa_tanggal || prev.mpa_tanggal,
-          durasi_kontrak_hari: ctx.durasi_kontrak_hari || prev.durasi_kontrak_hari,
-          tanggal_akhir_kontrak: ctx.tanggal_akhir_kontrak || prev.tanggal_akhir_kontrak,
-          lingkup_pekerjaan:
-            ctx.lingkup_pekerjaan ?? (contractId === 'template_ikn' ? DEFAULT_FORM.lingkup_pekerjaan : ''),
-          tambahan_pekerjaan:
-            ctx.tambahan_pekerjaan ?? (contractId === 'template_ikn' ? DEFAULT_FORM.tambahan_pekerjaan : ''),
-          dasar_dokumen_text: Array.isArray(ctx.dasar_dokumen)
-            ? ctx.dasar_dokumen.join('\n')
-            : contractId === 'template_ikn'
-              ? prev.dasar_dokumen_text
-              : '',
+          company_rep_name: orEmpty(ctx.company_rep_name),
+          company_rep_title: orEmpty(ctx.company_rep_title),
+          contractor_name: orEmpty(ctx.contractor_name),
+          contractor_office: orEmpty(ctx.contractor_office),
+          contractor_rep_name: orEmpty(ctx.contractor_rep_name),
+          contractor_rep_title: orEmpty(ctx.contractor_rep_title),
+          nilai_pekerjaan_baru: orEmpty(ctx.nilai_pekerjaan_baru),
+          tanggal_sp3mk: orEmpty(ctx.tanggal_sp3mk),
+          nomor_sp3mk: orEmpty(ctx.nomor_sp3mk),
+          durasi_bulan_pemeliharaan: orEmpty(ctx.durasi_bulan_pemeliharaan),
+          tanggal_berlaku_amendemen: orEmpty(ctx.tanggal_berlaku_amendemen),
+          mpp_hari: orEmpty(ctx.mpp_hari),
+          mpl_hari: orEmpty(ctx.mpl_hari),
+          mpa_hari: orEmpty(ctx.mpa_hari),
+          mpl_tanggal: orEmpty(ctx.mpl_tanggal),
+          mpa_tanggal: orEmpty(ctx.mpa_tanggal),
+          durasi_kontrak_hari: orEmpty(ctx.durasi_kontrak_hari),
+          tanggal_akhir_kontrak: orEmpty(ctx.tanggal_akhir_kontrak),
+          lingkup_pekerjaan: orEmpty(ctx.lingkup_pekerjaan),
+          tambahan_pekerjaan: orEmpty(ctx.tambahan_pekerjaan),
+          dasar_dokumen_text: Array.isArray(ctx.dasar_dokumen) ? ctx.dasar_dokumen.join('\n') : '',
         }))
       } catch (err) {
         setError(getErrorMessage(err, 'Gagal memuat konteks kontrak acuan.'))
@@ -189,6 +183,14 @@ export default function AmandemenPage() {
   useEffect(() => {
     Promise.resolve().then(() => loadContracts())
   }, [loadContracts])
+
+  // Form awal kosong: isi dari kontrak acuan terpilih (template IKN mengisi data resminya lewat API).
+  const initialContextLoaded = useRef(false)
+  useEffect(() => {
+    if (initialContextLoaded.current) return
+    initialContextLoaded.current = true
+    if (!form.project_name) Promise.resolve().then(() => loadContractContext(selectedContractId))
+  }, [form.project_name, selectedContractId, loadContractContext])
 
   useEffect(() => {
     if (tab === 'history') {
@@ -249,17 +251,17 @@ export default function AmandemenPage() {
         contractor_office: (form.contractor_office || '').trim(),
         contractor_rep_name: (form.contractor_rep_name || '').trim(),
         contractor_rep_title: (form.contractor_rep_title || '').trim(),
-        nilai_pekerjaan_baru: Number(form.nilai_pekerjaan_baru) || 0,
+        nilai_pekerjaan_baru: numOrNull(form.nilai_pekerjaan_baru),
         tanggal_sp3mk: (form.tanggal_sp3mk || '').trim(),
         nomor_sp3mk: (form.nomor_sp3mk || '').trim(),
-        durasi_bulan_pemeliharaan: Number(form.durasi_bulan_pemeliharaan) || 6,
+        durasi_bulan_pemeliharaan: numOrNull(form.durasi_bulan_pemeliharaan),
         tanggal_berlaku_amendemen: (form.tanggal_berlaku_amendemen || '').trim(),
-        mpp_hari: Number(form.mpp_hari) || 839,
-        mpl_hari: Number(form.mpl_hari) || 749,
-        mpa_hari: Number(form.mpa_hari) || 90,
+        mpp_hari: numOrNull(form.mpp_hari),
+        mpl_hari: numOrNull(form.mpl_hari),
+        mpa_hari: numOrNull(form.mpa_hari),
         mpl_tanggal: (form.mpl_tanggal || '').trim(),
         mpa_tanggal: (form.mpa_tanggal || '').trim(),
-        durasi_kontrak_hari: Number(form.durasi_kontrak_hari) || 180,
+        durasi_kontrak_hari: numOrNull(form.durasi_kontrak_hari),
         tanggal_akhir_kontrak: (form.tanggal_akhir_kontrak || '').trim(),
         lingkup_pekerjaan: (form.lingkup_pekerjaan || '').trim(),
         tambahan_pekerjaan: form.tambahan_pekerjaan?.trim() || null,

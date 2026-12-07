@@ -43,30 +43,11 @@ def list_sources(data_dir: Path = DATA_DIR) -> list[dict]:
 
 
 def search_sources(query: str, data_dir: Path = DATA_DIR) -> list[dict]:
-    wanted = tokens(query)
-    if not wanted:
-        return []
-    wanted_jobs = wanted & JOBS
-    identifiers = {x for x in wanted if re.search(r"\d", x)}
-    results = []
-    for source in list_sources(data_dir):
-        name_words = tokens(source["filename"])
-        all_words = name_words | tokens(source["search_text"])
-        # A work category in a filename is a stronger signal than a passing
-        # mention of that category in a specification.
-        if wanted_jobs and not wanted_jobs.intersection(name_words):
-            continue
-        if identifiers and not identifiers.issubset(all_words):
-            continue
-        overlap = wanted & all_words
-        if not overlap or not (wanted & name_words):
-            continue
-        score = sum(5 if x in name_words else 1 for x in overlap)
-        coverage = len(overlap) / len(wanted)
-        if coverage >= config.RKS_SEARCH_SCORE_THRESHOLD:
-            results.append({**source, "score": score, "match_score": round(coverage, 4),
-                            "matched_terms": sorted(overlap)})
-    return sorted(results, key=lambda x: (-x["match_score"], -x["score"], x["filename"]))[:max(1, config.RKS_SEARCH_TOP_K)]
+    """Sumber kelas ``cocok_penuh`` (tingkat 0-1, kontrak-01 §4) dalam format lama
+    (``score``, ``match_score``, ``matched_terms``), maksimal ``RKS_SEARCH_TOP_K``."""
+    from .kb_match import cocok_penuh_sources  # impor lokal: kb_match mengimpor modul ini
+
+    return cocok_penuh_sources(query, data_dir)[:max(1, config.RKS_SEARCH_TOP_K)]
 
 
 def public_source(source: dict) -> dict:
