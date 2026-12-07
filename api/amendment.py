@@ -14,14 +14,20 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from api import jobs
 
 from tools.tender.contract_archive import ContractArchive
 from tools.amendment.archive import AmendmentArchive, build_amendment_filename
-from tools.amendment.builder import build_amendment_docx
+from tools.amendment.autofill import JENIS_ENUM, PERINGATAN_NILAI, autofill_amandemen
+from tools.amendment.builder import build_amendment_docx, lampiran_untuk
 from tools.amendment.extractor import extract_context_from_contract
+from tools.amendment.waktu import hitung_waktu
+from tools.extract import upload
+from tools.extract.pages import parse_tanggal_id
 
 router = APIRouter(prefix="/api/amendment", tags=["amendment"])
 
@@ -61,6 +67,39 @@ class AmendmentGenerateRequest(BaseModel):
     dasar_dokumen: Optional[List[str]] = None
     dokumen_pengadaan: Optional[List[str]] = None
     portal_autentifikasi: str = "https://tte.komdigi.go.id/verifyPDF"
+    # Tambahan kontrak-02 §9.3 (bawaan = perilaku lama)
+    jenis_amandemen: List[str] = []
+    tanggal_mulai_pekerjaan: Optional[str] = None
+    mpl_awal_hari: Optional[int] = Field(default=None, ge=0)
+    tambahan_hari: Optional[int] = Field(default=None, ge=0)
+    masa_pemeliharaan_hari: Optional[int] = Field(default=None, ge=0)
+    huruf_awal_dasar: Optional[str] = Field(default=None, pattern=r"^[a-z]$")
+    field_status: Optional[Dict[str, Any]] = None
+
+    @field_validator("jenis_amandemen")
+    @classmethod
+    def _jenis_valid(cls, nilai: List[str]) -> List[str]:
+        salah = [j for j in nilai if j not in JENIS_ENUM]
+        if salah:
+            raise ValueError(f"Jenis amandemen tidak dikenal: {', '.join(salah)}. Pilih waktu, nilai, atau lingkup.")
+        return list(dict.fromkeys(nilai))
+
+
+class HitungWaktuRequest(BaseModel):
+    tanggal_mulai: str
+    mpl_awal_hari: int
+    tambahan_hari: int
+    mpa_hari: int
+    masa_pemeliharaan_hari: int
+    durasi_kontrak_hari: int
+
+
+KETERANGAN_LAMPIRAN = {
+    "B": "Lingkup Pekerjaan",
+    "C": "Harga Kontrak dan Ketentuan Pembayaran",
+    "D": "Jangka Waktu dan Jadwal Pelaksanaan Pekerjaan",
+    "G": "Dokumen Pengadaan dan Berita Acara",
+}
 
 
 @router.get("/contracts")
@@ -149,15 +188,26 @@ def generate_amendment(payload: AmendmentGenerateRequest):
         out_file = OUTPUT_DIR / filename
         out_file.write_bytes(docx_bytes)
 
+        if payload.jenis_amandemen:
+            lampiran = lampiran_untuk(params)
+            annexes = ["Pokok-Pokok Kontrak (3 Halaman & Tabel Tanda Tangan)"]
+            annexes += [f"Lampiran {nama} ({KETERANGAN_LAMPIRAN.get(nama[:1], 'Lampiran')})" for nama in lampiran]
+            annexes.append("Lembar Pembatas Resmi (LAMPIRAN AMENDEMEN)")
+            message = ("Dokumen Amandemen berhasil digenerate lengkap dengan "
+                       f"Lampiran {', '.join(lampiran)}, dan Lembar Pembatas!")
+        else:
+            annexes = None
+            message = "Dokumen Amandemen berhasil digenerate lengkap dengan Lampiran B-I, C-I, D-II, G-II, dan Lembar Pembatas!"
         return {
             "status": "success",
-            "message": "Dokumen Amandemen berhasil digenerate lengkap dengan Lampiran B-I, C-I, D-II, G-II, dan Lembar Pembatas!",
+            "message": message,
+            "peringatan": PERINGATAN_NILAI if "nilai" in payload.jenis_amandemen else None,
             "filename": filename,
             "download_url": f"/api/amendment/download/{filename}",
             "amendment_id": amend_id,
             "project_name": payload.project_name,
             "amendment_level": payload.amendment_level,
-            "annexes": [
+            "annexes": annexes if annexes is not None else [
                 "Pokok-Pokok Kontrak (3 Halaman & Tabel Tanda Tangan)",
                 "Lampiran B-I (Lingkup Pekerjaan Persiapan, Sipil, Mekanikal, Elektrikal, HSE)",
                 "Lampiran C-I (Tabel Rekapitulasi Harga 15 Baris & Margin 8%)",
@@ -213,3 +263,71 @@ def list_amendments():
         return {"amendments": archive.list()}
     except Exception:
         return {"amendments": []}
+
+
+# ---------------------------------------------------------------------------
+# Isi otomatis (kontrak-02 §9.2)
+# ---------------------------------------------------------------------------
+
+@router.post("/hitung-waktu")
+def hitung_waktu_endpoint(payload: HitungWaktuRequest):
+    """Satu-satunya tempat rumus tanggal amandemen (§8); frontend tidak menghitung sendiri."""
+    mulai = parse_tanggal_id(payload.tanggal_mulai)
+    if mulai is None:
+        raise HTTPException(status_code=422, detail="Tanggal mulai tidak valid. Gunakan format 2025-01-10 atau 10 Januari 2025.")
+    try:
+        return hitung_waktu(mulai, payload.mpl_awal_hari, payload.tambahan_hari, payload.mpa_hari,
+                            payload.masa_pemeliharaan_hari, payload.durasi_kontrak_hari)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _autofill_sync(*, contract_id, contract_file, dasar_files, use_llm: bool, dilewati=None) -> Dict[str, Any]:
+    record = None
+    jumlah = 0
+    if contract_id and not contract_file:
+        try:
+            record = ContractArchive().get(contract_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Kontrak induk tidak ditemukan di Gudang Kontrak.")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+    if contract_id and contract_id != "template_ikn":
+        try:
+            jumlah = AmendmentArchive().hitung_per_kontrak(contract_id)
+        except Exception:
+            jumlah = 0
+    hasil = autofill_amandemen(record, contract_file, dasar_files, jumlah_amandemen_arsip=jumlah,
+                               pakai_llm=use_llm, progres=jobs.report_progress)
+    for item in dilewati or []:
+        hasil["issues"].append(f"{item['filename']} dilewati: {item['reason']}.")
+    return hasil
+
+
+@router.post("/autofill/jobs")
+async def autofill_amendment_job(
+    contract_id: Optional[str] = Form(None),
+    contract_file: Optional[UploadFile] = File(None),
+    files: Optional[List[UploadFile]] = File(None),
+    use_llm: bool = Form(True),
+):
+    """Mulai job isi otomatis; hasil lewat GET /api/jobs/{job_id}."""
+    ada_file = bool(contract_file and contract_file.filename)
+    if contract_id == "template_ikn":
+        raise HTTPException(status_code=422, detail="Isi otomatis tidak berlaku untuk template IKN.")
+    if not contract_id and not ada_file:
+        raise HTTPException(status_code=422, detail="Pilih kontrak induk dari Gudang Kontrak atau unggah DOCX/PDF kontrak induk.")
+    induk = None
+    if ada_file:
+        if not contract_file.filename.lower().endswith((".docx", ".pdf")):
+            raise HTTPException(status_code=422, detail="Kontrak induk harus DOCX atau PDF.")
+        induk = (contract_file.filename, await contract_file.read())
+    dasar = [(f.filename, await f.read()) for f in (files or []) if f and f.filename]
+    try:
+        upload.validasi_unggahan(([induk] if induk else []) + dasar)
+        dasar, dilewati = upload.siapkan_unggahan(dasar)
+    except upload.UnggahanDitolak as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    job_id = jobs.submit("amendment-autofill", _autofill_sync, contract_id=contract_id, contract_file=induk,
+                         dasar_files=dasar, use_llm=use_llm, dilewati=dilewati)
+    return {"job_id": job_id, "status": "queued"}
