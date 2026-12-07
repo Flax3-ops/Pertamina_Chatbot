@@ -246,9 +246,10 @@ def revise_rks(artifact_id: str, instruksi: str, *, output_dir: Path = OUTPUT_DI
         raise ValueError(PESAN_TIDAK_DIPETAKAN)
     meta_in = old["compose"]
     ctx_file = output_dir / artifact_id / "context.json"
-    refs = json.loads(ctx_file.read_text(encoding="utf-8")).get("refs", {}) if ctx_file.is_file() else {}
+    ctx_data = json.loads(ctx_file.read_text(encoding="utf-8")) if ctx_file.is_file() else {}
+    refs = chapters.normalize_refs(ctx_data.get("refs", {}))
     ctx = Ctx(meta_in["judul"], meta_in["kualifikasi_csms"], meta_in["golongan_usaha"], meta_in["jenis_pengadaan"],
-              meta_in.get("jangka_waktu_hari"), refs)
+              meta_in.get("jangka_waktu_hari"), refs, sub_jenis=ctx_data.get("sub_jenis") or None)
     changed_labels = []
     for i, target in enumerate(targets, 1):
         jobs.report_progress(f"Merevisi {target['judul']} ({i}/{len(targets)})", 15 + 65 * i / len(targets))
@@ -272,10 +273,13 @@ def revise_rks(artifact_id: str, instruksi: str, *, output_dir: Path = OUTPUT_DI
                                            "instruksi": None, "bagian_diubah": ["semua"]}])
     riwayat.append({"versi": versi, "artifact_id": new_id, "dibuat": _now(), "instruksi": instruksi,
                     "bagian_diubah": changed_labels})
-    manifest = write_artifact(content, meta, folder, new_id, render_preview=render_preview, extra={
+    extra = {
         "versi": versi, "parent_artifact_id": artifact_id,
         "root_artifact_id": old.get("root_artifact_id") or artifact_id, "riwayat": riwayat,
-        "bab_status": old.get("bab_status", []), "bagian_diubah": changed_labels})
+        "bab_status": old.get("bab_status", []), "bagian_diubah": changed_labels}
+    if old.get("label_sumber"):
+        extra["label_sumber"] = old["label_sumber"]
+    manifest = write_artifact(content, meta, folder, new_id, render_preview=render_preview, extra=extra)
     manifest["message"] = f"Versi {versi} dibuat. Bagian yang berubah: {', '.join(changed_labels)}."
     (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     archive.save_folder(folder)  # simpan ulang: manifest berubah setelah write_artifact
