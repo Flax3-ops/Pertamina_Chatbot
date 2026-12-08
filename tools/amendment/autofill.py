@@ -257,7 +257,12 @@ def _butir_dasar(dokumen: list[dict], contract_ref: str | None = None) -> list[t
 _KW_WAKTU = re.compile(r"\b(?:MPL|MPA|MPP)\b|jangka waktu|perpanjangan waktu|penambahan waktu|hari kalender", re.I)
 _KW_NILAI = re.compile(r"nilai (?:kontrak|pekerjaan)|harga kontrak|penambahan biaya|pekerjaan tambah kurang", re.I)
 _KW_LINGKUP = re.compile(r"lingkup|pekerjaan tambah|penambahan pekerjaan|volume", re.I)
-_MASA_LINGKUP = re.compile(r"masa penyelesai\w*\s+lingkup", re.I)
+# Frasa yang jelas menyatakan perubahan nilai/biaya, tanpa perlu "Rp" di dekatnya (tabel biaya bisa di halaman lain).
+_KW_NILAI_TEGAS = re.compile(
+    r"perubahan\s+(?:waktu\s+(?:dan|serta)\s+)?(?:biaya|nilai|harga)|waktu\s+(?:dan|serta)\s+(?:biaya|nilai|harga)"
+    r"|(?:biaya|harga)\s+(?:dan|serta)\s+waktu|penambahan\s+(?:nilai|harga)|biaya\s+tambah(?:/|\s+)kurang"
+    r"|tambah(?:/|\s+)kurang\s+biaya", re.I)
+_MASA_LINGKUP =re.compile(r"masa penyelesai\w*\s+lingkup", re.I)
 
 
 def _bersih_jenis(t: str) -> str:
@@ -283,10 +288,14 @@ def deteksi_jenis(dokumen_dasar: list[dict]) -> dict:
                 if m:
                     temuan["waktu"] = (no, t, m)
             if "nilai" not in temuan:
-                for m in _KW_NILAI.finditer(t):
-                    if "rp" in t[m.start(): m.end() + 150].lower():
-                        temuan["nilai"] = (no, t, m)
-                        break
+                m = _KW_NILAI_TEGAS.search(t)
+                if m:
+                    temuan["nilai"] = (no, t, m)
+                else:
+                    for m in _KW_NILAI.finditer(t):
+                        if "rp" in t[m.start(): m.end() + 150].lower():
+                            temuan["nilai"] = (no, t, m)
+                            break
             if "lingkup" not in temuan:
                 m = _KW_LINGKUP.search(t)
                 if m:
@@ -418,7 +427,10 @@ _P_SP3MK_NOMOR = re.compile(r"SP3MK\s*(?:No\.?|Nomor)\s*:?\s*([A-Z0-9][\w./-]*)"
 _P_SP3MK_TGL = re.compile(rf"(?:SP3MK[^.]{{0,120}}?tanggal|tanggal\s+SP3MK)\s*:?\s*({_TGL})", re.I)
 _HARI = r"\s*(?:\([^)]*\)\s*)?Hari"
 _P_MPL_AWAL_DASAR = re.compile(rf"\(MPL\)\s+(\d+){_HARI}", re.I)
-_P_MPL_AWAL_INDUK = re.compile(r"\(MPL\)\s+adalah\s+selama\s+(\d+)", re.I)
+_P_KOLOM_TENGAH = re.compile(r"Kontrak\s+Awal\s+((?:Amend?emen|Amandemen|Addendum)\s+(?:[IVXL]{1,6}|\d{1,2}))\b"
+                             r"(?=\s+Kesepakatan)", re.I)
+_P_NILAI_HARI = re.compile(rf"\s*(?:Kalender\s+)?(\d+){_HARI}", re.I)
+_P_MPL_AWAL_INDUK =re.compile(r"\(MPL\)\s+adalah\s+selama\s+(\d+)", re.I)
 _P_TAMBAHAN = re.compile(rf"(?:Penambahan|Perpanjangan)[^.]{{0,200}}?sebanyak\s+(\d+){_HARI}", re.I)
 _P_MPL_MENJADI = re.compile(rf"\(MPL\)[^.]{{0,250}}?menjadi\s+(\d+){_HARI}", re.I)
 _P_MPA_DASAR = re.compile(rf"\(MPA\)[^.]{{0,250}}?menjadi\s+(\d+){_HARI}", re.I)
@@ -551,8 +563,16 @@ def _kumpulkan(induk: list[dict], dasar: list[dict], jenis: list[str], tingkat: 
 
     # --- hari
     for d, no, t, m in _temu(dasar, _P_MPL_AWAL_DASAR):
-        k["mpl_awal_hari"].append(_kand(_int(m.group(1)), d, no, _potong(t, m.start(), m.end()), peringkat=-1,
-                                        location="tabel perubahan"))
+        nilai, catatan, akhir = _int(m.group(1)), "", m.end()
+        # Tabel tiga kolom "Kontrak Awal | Amendemen I | Kesepakatan Amendemen II": MPL sebelum amandemen ini ada
+        # di kolom tengah (kondisi terakhir), bukan "Kontrak Awal".
+        tengah = _P_KOLOM_TENGAH.search(t[max(0, m.start() - 400): m.start()])
+        sesudah = _P_NILAI_HARI.match(t, m.end())
+        if tengah and sesudah:
+            nilai, akhir = _int(sesudah.group(1)), sesudah.end()
+            catatan = f"kolom {tengah.group(1).strip()} (kondisi sebelum amandemen ini)"
+        k["mpl_awal_hari"].append(_kand(nilai, d, no, _potong(t, m.start(), akhir), peringkat=-1,
+                                        location="tabel perubahan", catatan=catatan))
         break
     for d, no, t, m in _temu(induk, _P_MPL_AWAL_INDUK, "kontrak_induk"):
         k["mpl_awal_hari"].append(_kand(_int(m.group(1)), d, no, _potong(t, m.start(), m.end()),

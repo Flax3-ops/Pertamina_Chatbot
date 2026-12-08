@@ -17,7 +17,7 @@ _ROMAWI_NILAI = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
 # Kata kunci amandemen lalu angka/romawi/kata tingkat. Kata kunci tidak peka huruf besar;
 # angka romawi harus huruf besar agar "Amendemen Ini" tidak terbaca sebagai tingkat.
 POLA_TINGKAT = re.compile(
-    r"(?i:amendemen|amandemen|addendum|amd)\.?\s*(?:(?i:ke)\s*-?\s*)?"
+    r"(?i:amendemen|amandemen|addendum|amd)(?:(?<=[dD])\.)?\s*(?:(?i:ke)\s*-?\s*)?"
     r"(?:(?P<romawi>\b[IVXLC]{1,6}\b)|(?P<angka>\b\d{1,2}\b)|(?P<kata>(?i:pertama|kesatu|kedua|ketiga|keempat|"
     r"kelima|keenam|ketujuh|kedelapan|kesembilan|kesepuluh)\b))"
 )

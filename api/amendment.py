@@ -282,6 +282,14 @@ def hitung_waktu_endpoint(payload: HitungWaktuRequest):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+def _form_bool(value: Optional[str], default: bool = True) -> bool:
+    """Bool dari field form teks (sama dengan api.main._form_bool). `bool = Form(True)` tidak dipakai: FastAPI 0.157
+    membaca field yang tidak dikirim sebagai False, sehingga bawaan True hilang dan LLM mati diam-diam."""
+    if value is None or str(value).strip() == "":
+        return default
+    return str(value).strip().lower() not in {"0", "false", "no", "off", "tidak"}
+
+
 def _autofill_sync(*, contract_id, contract_file, dasar_files, use_llm: bool, dilewati=None) -> Dict[str, Any]:
     record = None
     jumlah = 0
@@ -309,7 +317,7 @@ async def autofill_amendment_job(
     contract_id: Optional[str] = Form(None),
     contract_file: Optional[UploadFile] = File(None),
     files: Optional[List[UploadFile]] = File(None),
-    use_llm: bool = Form(True),
+    use_llm: Optional[str] = Form(None),
 ):
     """Mulai job isi otomatis; hasil lewat GET /api/jobs/{job_id}."""
     ada_file = bool(contract_file and contract_file.filename)
@@ -329,5 +337,5 @@ async def autofill_amendment_job(
     except upload.UnggahanDitolak as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     job_id = jobs.submit("amendment-autofill", _autofill_sync, contract_id=contract_id, contract_file=induk,
-                         dasar_files=dasar, use_llm=use_llm, dilewati=dilewati)
+                         dasar_files=dasar, use_llm=_form_bool(use_llm, True), dilewati=dilewati)
     return {"job_id": job_id, "status": "queued"}

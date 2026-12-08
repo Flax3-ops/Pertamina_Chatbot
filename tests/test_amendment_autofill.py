@@ -402,5 +402,56 @@ class EndpointTest(unittest.TestCase):
         self.assertIn("B-I, C-I, D-II, G-II", j["message"])
 
 
+class PerbaikanQaAmandemenTest(unittest.TestCase):
+    """Bug QA 8 Des 2026: tingkat salah, jenis nilai, MPL awal pada amandemen kedua, use_llm bawaan."""
+
+    def test_nomor_butir_bukan_tingkat(self):
+        from tools.amendment.waktu import tingkat_dari_label
+        self.assertIsNone(tingkat_dari_label("Lampiran G-I AMENDEMEN. II. Mengubah butir 4"))
+        self.assertEqual(tingkat_dari_label("Amendemen II"), 2)
+        self.assertEqual(tingkat_dari_label("Amandemen Kedua"), 2)
+        self.assertEqual(tingkat_dari_label("AMD. 3"), 3)
+        induk = [dok("induk.pdf", ["Kontrak tanpa amandemen."], "kontrak_induk")]
+        sebelumnya = [dok("Amendemen.pdf", ["Lampiran D-I AMENDEMEN. II. Mengubah butir 4 Pokok-Pokok"],
+                          "amandemen_sebelumnya")]
+        self.assertFalse(deteksi_tingkat(induk, sebelumnya, 0)["bisa_otomatis"])
+
+    def test_salinan_amendemen_sebelumnya_dihitung_plus_satu(self):
+        induk = [dok("induk.pdf", ["Kontrak tanpa amandemen."], "kontrak_induk")]
+        salinan = [dok("Amendemen I.pdf", ["AMENDEMEN I atas Pokok-Pokok Kontrak"], "amandemen_sebelumnya")]
+        self.assertEqual(deteksi_tingkat(induk, salinan, 0)["label"], "Amendemen II")
+        nota = [dok("nd.pdf", ["Perihal Amendemen I Pekerjaan."], "nota_dinas")]
+        self.assertEqual(deteksi_tingkat(induk, nota, 0)["label"], "Amendemen I")
+
+    def test_jenis_nilai_dari_frasa_biaya(self):
+        for frasa in ("perubahan waktu MPL serta perubahan biaya", "perubahan waktu dan biaya", "penambahan nilai kontrak",
+                      "perubahan harga"):
+            nd = dok("nd.pdf", [f"Nota Dinas. Sehubungan dengan {frasa} dengan uraian berikut. MPL 300 Hari."],
+                     "nota_dinas")
+            self.assertIn("nilai", deteksi_jenis([nd])["nilai"], frasa)
+        waktu_saja = dok("nd.pdf", ["Nota Dinas. Perubahan waktu MPL sebanyak 45 Hari."], "nota_dinas")
+        self.assertEqual(deteksi_jenis([waktu_saja])["nilai"], ["waktu"])
+
+    def test_mpl_awal_dari_kolom_amendemen_sebelumnya(self):
+        tabel = ("1 Masa Penyelesaian Lingkup (MPL) 300 Hari Kalender 345 Hari Kalender Penambahan MPL sebanyak "
+                 "45 Hari Kalender menjadi 390 Hari Kalender")
+        teks = nd_teks(tabel=tabel).replace("Kontrak Awal Kesepakatan Amendemen",
+                                            "Kontrak Awal Amendemen I Kesepakatan Amendemen II")
+        h = jalankan(dasar=[("Nota_Dinas_contoh.pdf", pdf_bytes([teks]))])
+        fs = h["field_status"]
+        self.assertEqual((fs["mpl_awal_hari"]["value"], fs["tambahan_hari"]["value"], fs["mpl_hari"]["value"]),
+                         (345, 45, 390))
+        self.assertEqual(fs["mpl_hari"]["status"], STATUS_DITEMUKAN)
+
+    def test_use_llm_tidak_dikirim_bernilai_true(self):
+        client = TestClient(app)
+        for data, harap in (({}, True), ({"use_llm": "false"}, False), ({"use_llm": "true"}, True)):
+            with mock.patch("api.amendment.jobs.submit", return_value="x") as submit:
+                r = client.post("/api/amendment/autofill/jobs", data=data,
+                                files=[("contract_file", ("induk.pdf", induk_pdf(), "application/pdf"))])
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertIs(submit.call_args.kwargs["use_llm"], harap, data)
+
+
 if __name__ == "__main__":
     unittest.main()

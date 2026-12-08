@@ -18,7 +18,7 @@ EKSTENSI_DILARANG_DI_TESTS = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".png", 
 
 def _sensitif() -> list:
     hasil = set()
-    for kasus in ("tender-banjarmasin", "amandemen-palangkaraya"):
+    for kasus in ("tender-banjarmasin", "amandemen-palangkaraya", "amandemen-ikn-ii"):
         kunci = skor.muat_kunci(kasus) or {}
         hasil.update(s for s in kunci.get("string_sensitif", []) if s and len(s) >= 6)
     return sorted(hasil)
@@ -27,7 +27,7 @@ def _sensitif() -> list:
 def _basis() -> list:
     """Nama orang di data template IKN (`_string_basis`); dibersihkan paket N (kontrak-03 §4)."""
     hasil = set()
-    for kasus in ("tender-banjarmasin", "amandemen-palangkaraya"):
+    for kasus in ("tender-banjarmasin", "amandemen-palangkaraya", "amandemen-ikn-ii"):
         kunci = skor.muat_kunci(kasus) or {}
         hasil.update(s for s in kunci.get("_string_basis", []) if s and len(s) >= 6)
     return sorted(hasil)

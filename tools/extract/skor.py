@@ -20,6 +20,12 @@ TENDER_DIR = Path("sample_klien") / "dp3"
 AMANDEMEN_ND = Path("contoh-dokumen") / "Nota_Dinas_006_PND970000_2026-S7.pdf"
 AMANDEMEN_GABUNGAN = Path("contoh-dokumen") / "Amendemen Pompa Kap. 750 GPM_Draft.pdf"
 AMANDEMEN_HALAMAN_INDUK = (7, 15)  # inklusif, mulai 1
+# Kasus B (Amendemen II, waktu + nilai): kontrak induk scan penuh + dokumen dasar berteks (laporan QA 13).
+AMANDEMEN_IKN_DIR = Path("contoh-dokumen") / "103. Amendemen Pembangunan DPPU IKN"
+AMANDEMEN_IKN_INDUK = Path("Dokumen Pendukung") / "01. Kontrak.pdf"
+AMANDEMEN_IKN_DASAR = (Path("Nota_Dinas_001_PND970000_2026-S7.pdf"),
+                       Path("Dokumen Pendukung") / "02a. Amendemen Pembangunan DPPU IKN.pdf",
+                       Path("Dokumen Pendukung") / "03. Surat Permohonan Vendor.pdf")
 
 KEY_UANG = frozenset({"prime_cost", "total_dengan_kr", "nilai_pekerjaan_baru", "nilai_kontrak_induk",
                       "total_dengan_kr_tidak_dibulatkan"})
@@ -58,6 +64,7 @@ def muat_masukan(kasus: str) -> Optional[dict]:
     """Masukan uji di memori (tanpa menulis berkas). None bila sampel tidak tersedia.
 
     "tender-banjarmasin" -> {"dp3_tuples": [(nama, bytes), ...]}
+    "amandemen-ikn-ii" -> {"kontrak_file": (induk scan penuh), "dasar_files": [ND 001, 02a, surat vendor]}
     "amandemen-palangkaraya" -> {"kontrak_file": ("kontrak-induk.pdf", bytes hlm 7-15),
                                  "dasar_files": [(nama Nota Dinas, bytes)]}
     """
@@ -80,6 +87,13 @@ def muat_masukan(kasus: str) -> Optional[dict]:
             doc.select(list(range(awal - 1, akhir)))
             induk = doc.tobytes()
         return {"kontrak_file": ("kontrak-induk.pdf", induk), "dasar_files": [(nd.name, nd.read_bytes())]}
+    if kasus == "amandemen-ikn-ii":
+        folder = root / AMANDEMEN_IKN_DIR
+        berkas = [folder / n for n in (AMANDEMEN_IKN_INDUK, *AMANDEMEN_IKN_DASAR)]
+        if not all(p.is_file() for p in berkas):
+            return None
+        return {"kontrak_file": (berkas[0].name, berkas[0].read_bytes()),
+                "dasar_files": [(p.name, p.read_bytes()) for p in berkas[1:]]}
     raise ValueError(f"Kasus tidak dikenal: {kasus!r}")
 
 
