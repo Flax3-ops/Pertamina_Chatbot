@@ -12,20 +12,20 @@ class AmendmentBuilderTestCase(unittest.TestCase):
         self.mock_contract = {
             "id": "template_ikn",
             "project_name": "Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara",
-            "contract_ref": "SP-068/PND900000/2024-S0",
+            "contract_ref": "XX-001/UJI/2000",
         }
         self.extracted = extract_context_from_contract(self.mock_contract)
 
     def test_extract_context_defaults(self):
         """Verifikasi ekstraksi data konteks menyertakan data default Lampiran B, C, D, G."""
         self.assertEqual("Amendemen II", self.extracted["amendment_level"])
-        self.assertEqual(839, self.extracted["mpp_hari"])
-        self.assertEqual(749, self.extracted["mpl_hari"])
-        self.assertEqual(90, self.extracted["mpa_hari"])
-        self.assertEqual("01 April 2026", self.extracted["mpl_tanggal"])
-        self.assertEqual("30 Juni 2026", self.extracted["mpa_tanggal"])
-        self.assertEqual("25 Juni 2027", self.extracted["tanggal_akhir_kontrak"])
-        self.assertTrue(len(self.extracted["dokumen_pengadaan"]) >= 4)
+        self.assertIsNone(self.extracted["mpp_hari"])  # N2: tanpa bawaan klien
+        self.assertIsNone(self.extracted["mpl_hari"])
+        self.assertIsNone(self.extracted["mpa_hari"])
+        self.assertEqual("", self.extracted["mpl_tanggal"])
+        self.assertEqual("", self.extracted["mpa_tanggal"])
+        self.assertEqual("", self.extracted["tanggal_akhir_kontrak"])
+        self.assertEqual([], self.extracted["dokumen_pengadaan"])
 
     def test_build_docx_complete_package(self):
         """Verifikasi dokumen amandemen yang dihasilkan memuat Pokok-Pokok Kontrak dan semua Lampiran."""
@@ -44,7 +44,7 @@ class AmendmentBuilderTestCase(unittest.TestCase):
         self.assertIn("POKOK-POKOK KONTRAK", full_text)
         self.assertIn("PT Pertamina Patra Niaga", full_text)
         self.assertIn("PT PGAS Solution", full_text)
-        self.assertIn("SP-068/PND900000/2024-S0", full_text)
+        self.assertIn("XX-001/UJI/2000", full_text)
         self.assertIn("PORTAL AUTENTIFIKASI", full_text)
 
         # Verifikasi Lampiran B-I
@@ -61,19 +61,17 @@ class AmendmentBuilderTestCase(unittest.TestCase):
         # Verifikasi Lampiran D-II
         self.assertIn("Lampiran D-II AMENDEMEN II", full_text)
         self.assertIn("JANGKA WAKTU DAN JADWAL PELAKSANAAN PEKERJAAN", full_text)
-        self.assertIn("MASA PENYELESAIAN PEKERJAAN (MPP) adalah selama 839", full_text)
-        self.assertIn("Masa Penyelesaian Lingkup (MPL) adalah selama 749", full_text)
-        self.assertIn("Masa Penyelesaian Administrasi (MPA) adalah selama 90", full_text)
-        self.assertIn("01 April 2026", full_text)
-        self.assertIn("30 Juni 2026", full_text)
-        self.assertIn("25 Juni 2027", full_text)
+        self.assertIn("MASA PENYELESAIAN PEKERJAAN (MPP) adalah selama [MPP hari]", full_text)
+        self.assertIn("Masa Penyelesaian Lingkup (MPL) adalah selama [MPL hari]", full_text)
+        self.assertIn("Masa Penyelesaian Administrasi (MPA) adalah selama [MPA hari]", full_text)
+        self.assertIn("[Tanggal MPL]", full_text)
+        self.assertIn("[Tanggal MPA]", full_text)
+        self.assertIn("[Tanggal Akhir Kontrak]", full_text)
 
         # Verifikasi Lampiran G-II
         self.assertIn("Lampiran G-II AMENDEMEN II", full_text)
         self.assertIn("LAIN-LAIN", full_text)
         self.assertIn("9. DOKUMEN PENGADAAN", full_text)
-        self.assertIn("War Room dan Pembahasan Pengajuan Amendemen", full_text)
-        self.assertIn("Berita Acara Klarifikasi dan Negosiasi", full_text)
 
         # Verifikasi Divider Page
         self.assertIn("LAMPIRAN\nAMENDEMEN", full_text)

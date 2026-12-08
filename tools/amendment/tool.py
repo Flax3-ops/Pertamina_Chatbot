@@ -92,7 +92,7 @@ class GenerateAmendmentDocumentTool(BaseTool):
             matched_contract = {
                 "id": "template_ikn",
                 "project_name": "Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara",
-                "contract_ref": "SP-068/PND900000/2024-S0",
+                "contract_ref": "",
                 "docx": b"",
             }
 

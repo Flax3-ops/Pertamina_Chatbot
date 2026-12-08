@@ -66,7 +66,7 @@ class NoIknLeakTests(unittest.TestCase):
     def test_template_ikn_tetap_memakai_nilai_lama(self):
         ctx = extract_context_from_contract({"id": "template_ikn", "project_name": "", "docx": b""})
         self.assertEqual("PT PGAS Solution", ctx["contractor_name"])
-        self.assertEqual(839, ctx["mpp_hari"])
+        self.assertIsNone(ctx["mpp_hari"])  # N2: tanpa MPP bawaan
         self.assertEqual(12345600000, ctx["nilai_pekerjaan_baru"])
         text = _docx_text(build_amendment_docx(ctx))
         self.assertIn("PT PGAS Solution", text)

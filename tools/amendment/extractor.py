@@ -95,15 +95,8 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
 
     today_str = datetime.now().strftime("%d %B %Y").replace("January", "Januari").replace("February", "Februari").replace("March", "Maret").replace("May", "Mei").replace("June", "Juni").replace("July", "Juli").replace("August", "Agustus").replace("October", "Oktober").replace("December", "Desember")
 
-    default_contract_ref = "SP-068/PND900000/2024-S0" if is_template_ikn else (contract_record.get("contract_filename") or "")
-    tambahan_pekerjaan_default = (
-        "3. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR Pengadaan 1 (Satu) Unit Pompa PMK Kap. 3000 GPM "
-        "di IT Balikpapan dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B KONTRAK dengan penambahan "
-        "terdapat dalam Lampiran B-I AMENDEMEN II dan harus diselesaikan sesuai dengan jadwal yang diuraikan dalam "
-        "Lampiran D-I AMENDEMEN II (“PEKERJAAN”)."
-        if is_template_ikn
-        else ""
-    )
+    default_contract_ref = "" if is_template_ikn else (contract_record.get("contract_filename") or "")
+    tambahan_pekerjaan_default = ""
 
     if not is_template_ikn:
         return _non_ikn_context(project_name, contract_ref or default_contract_ref, contractor_name,
@@ -112,10 +105,10 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
     return {
         "project_name": project_name,
         "contract_ref": contract_ref or default_contract_ref,
-        "contract_date": "25 April 2024",
+        "contract_date": "",
         "amendment_level": "Amendemen II",
         "tanggal_amendemen": today_str,
-        "prev_amendment_date": "15 Agustus 2025",
+        "prev_amendment_date": "",
         "company_name": "PT Pertamina Patra Niaga",
         "company_office": "Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta",
         "company_rep_name": company_rep or PLACEHOLDER_WAKIL_PERUSAHAAN,
@@ -125,10 +118,10 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
         "contractor_rep_name": contractor_rep or PLACEHOLDER_WAKIL_KONTRAKTOR,
         "contractor_rep_title": contractor_title or "Direktur Teknik dan Pengembangan",
         "nilai_pekerjaan_baru": price_val if price_val > 0 else 12345600000,
-        "tanggal_sp3mk": "14 Maret 2024",
-        "nomor_sp3mk": "SP3MK-007/PND900000/2024-S0",
+        "tanggal_sp3mk": "",
+        "nomor_sp3mk": "",
         "durasi_bulan_pemeliharaan": 6,
-        "tanggal_berlaku_amendemen": "04 September 2025",
+        "tanggal_berlaku_amendemen": "",
         "portal_autentifikasi": "https://tte.komdigi.go.id/verifyPDF",
         "klausul_lampiran": (
             "Mengubah beberapa ketentuan dalam Lampiran B KONTRAK, Lampiran C KONTRAK, Lampiran D KONTRAK, "
@@ -141,25 +134,15 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
             f"dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B-I AMENDEMEN II."
         ),
         "tambahan_pekerjaan": tambahan_pekerjaan_default,
-        "dasar_dokumen": [
-            f"Surat KONTRAKTOR kepada PERUSAHAAN No.10150.S/DPPU-IKN/PGAS/XI/2025 tanggal 21 November 2025 perihal Revisi Penawaran Harga dan Waktu pada {project_name};",
-            f"Notulen Rapat No.NR-794/PND95C000/2025-S5 tanggal 13 Oktober 2025 perihal War Room dan Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",
-            f"Notulen Rapat No.NR-950/PND95C000/2025-S5 tanggal 18 November 2025 perihal Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",
-            "Berita Acara Klarifikasi dan Negosiasi Amendemen Waktu dan Biaya No.951/PND95C000/2025-S5 tanggal 02 Desember 2025."
-        ],
-        "mpp_hari": 839,
-        "mpl_hari": 749,
-        "mpa_hari": 90,
-        "mpl_tanggal": "01 April 2026",
-        "mpa_tanggal": "30 Juni 2026",
-        "durasi_kontrak_hari": 180,
-        "tanggal_akhir_kontrak": "25 Juni 2027",
-        "dokumen_pengadaan": [
-            f"s. Surat KONTRAKTOR kepada PERUSAHAAN No.10150.S/DPPU-IKN/PGAS/XI/2025 tanggal 21 November 2025 perihal Revisi Penawaran Harga dan Waktu pada {project_name};",
-            f"t. Notulen Rapat No.NR-794/PND95C000/2025-S5 tanggal 13 Oktober 2025 perihal War Room dan Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",
-            f"u. Notulen Rapat No.NR-950/PND95C000/2025-S5 tanggal 18 November 2025 perihal Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",
-            "v. Berita Acara Klarifikasi dan Negosiasi Amendemen Waktu dan Biaya No.951/PND95C000/2025-S5 tanggal 02 Desember 2025."
-        ],
+        "dasar_dokumen": [],
+        "mpp_hari": None,
+        "mpl_hari": None,
+        "mpa_hari": None,
+        "mpl_tanggal": "",
+        "mpa_tanggal": "",
+        "durasi_kontrak_hari": None,
+        "tanggal_akhir_kontrak": "",
+        "dokumen_pengadaan": [],
     }
 
 

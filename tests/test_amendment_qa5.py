@@ -112,8 +112,8 @@ class RapikanSeksiTest(unittest.TestCase):
                  {"title": "I. Pekerjaan Tambah", "sub_items": [{"title": "b. y", "bullets": []}]}]
         hasil = lingkup.rapikan_seksi(items)
         judul = [h["title"] for h in hasil]
-        self.assertEqual(judul, ["II. Pekerjaan Tambah", "I. PEKERJAAN PERSIAPAN", "III. PEKERJAAN SIPIL"])
-        self.assertEqual(len(hasil[0]["sub_items"]), 2)
+        self.assertEqual(judul, ["I. PEKERJAAN PERSIAPAN", "II. Pekerjaan Tambah", "III. PEKERJAAN SIPIL"])
+        self.assertEqual(len(hasil[1]["sub_items"]), 2)
 
     def test_tanpa_nomor_urut_romawi(self):
         hasil = lingkup.rapikan_seksi([{"title": "Alfa", "sub_items": []}, {"title": "Beta", "sub_items": []}])

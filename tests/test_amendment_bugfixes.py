@@ -89,8 +89,8 @@ class AmendmentExtractorBugfixTests(unittest.TestCase):
         }
 
         ctx = extract_context_from_contract(record)
-        self.assertEqual("SP-068/PND900000/2024-S0", ctx["contract_ref"])
-        self.assertIn("Pompa PMK", ctx["tambahan_pekerjaan"])
+        self.assertEqual("", ctx["contract_ref"])  # N2: tanpa nomor kontrak bawaan
+        self.assertEqual("", ctx["tambahan_pekerjaan"])
 
 
 class AmendmentFilenameConsistencyTests(unittest.TestCase):

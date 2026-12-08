@@ -71,6 +71,8 @@ def _pv(params: Dict[str, Any], key: str, ikn_default: Any, placeholder: Any) ->
     """Nilai param `key`. Mode IKN: perilaku lama (`params.get(key, ikn_default)`). Selain itu: placeholder bila kosong."""
     if _is_ikn(params):
         value = params.get(key, ikn_default)
+        if _blank(value) and isinstance(ikn_default, str) and ikn_default.startswith("["):
+            return ikn_default  # bawaan berupa placeholder: nilai kosong tetap placeholder
         return ikn_default if value is None else value
     value = params.get(key)
     return placeholder if _blank(value) else value
@@ -80,6 +82,8 @@ def _pnum(params: Dict[str, Any], key: str, ikn_default: int, placeholder: str) 
     """Seperti `_pv` untuk angka; non-IKN: nilai kosong/0/tidak valid -> placeholder (str)."""
     if _is_ikn(params):
         value = params.get(key, ikn_default)
+        if _blank(value) and isinstance(ikn_default, str) and ikn_default.startswith("["):
+            return ikn_default
         return ikn_default if value is None else value
     value = params.get(key)
     try:
@@ -121,7 +125,7 @@ def _klausul_lampiran_jenis(lampiran: list[str], amendment_level: str) -> str:
 
 def _teks_butir5_jenis(params: Dict[str, Any], nomor_sp3mk: Any, amendment_level: str, label_d: str) -> str:
     """Butir 5 Pokok-Pokok Kontrak untuk amandemen per jenis: masa berlaku dalam HARI KALENDER."""
-    durasi = _pnum(params, "durasi_kontrak_hari", 180, "[Durasi kontrak hari]")
+    durasi = _pnum(params, "durasi_kontrak_hari", "[Durasi kontrak hari]", "[Durasi kontrak hari]")
     durasi = durasi if isinstance(durasi, str) else int(durasi)
     if not _blank(params.get("tanggal_sp3mk")):
         awal = f"pada tanggal {params.get('tanggal_sp3mk')} TANGGAL SP3MK No.{nomor_sp3mk}"
@@ -532,14 +536,14 @@ def _render_lampiran_d(doc: Document, params: Dict[str, Any], amendment_level: s
         v = _pnum(params, key, ikn_default, placeholder)
         return v if isinstance(v, str) else int(v)
 
-    mpp_hari = _hari("mpp_hari", 839, "[MPP hari]")
-    mpl_hari = _hari("mpl_hari", 749, "[MPL hari]")
-    mpa_hari = _hari("mpa_hari", 90, "[MPA hari]")
-    mpl_tanggal = _pv(params, "mpl_tanggal", "01 April 2026", "[Tanggal MPL]")
-    mpa_tanggal = _pv(params, "mpa_tanggal", "30 Juni 2026", "[Tanggal MPA]")
-    tanggal_sp3mk = _pv(params, "tanggal_sp3mk", "14 Maret 2024", "[Tanggal SP3MK]")
-    durasi_kontrak_hari = _hari("durasi_kontrak_hari", 180, "[Durasi kontrak hari]")
-    tanggal_akhir_kontrak = _pv(params, "tanggal_akhir_kontrak", "25 Juni 2027", "[Tanggal Akhir Kontrak]")
+    mpp_hari = _hari("mpp_hari", "[MPP hari]", "[MPP hari]")
+    mpl_hari = _hari("mpl_hari", "[MPL hari]", "[MPL hari]")
+    mpa_hari = _hari("mpa_hari", "[MPA hari]", "[MPA hari]")
+    mpl_tanggal = _pv(params, "mpl_tanggal", "[Tanggal MPL]", "[Tanggal MPL]")
+    mpa_tanggal = _pv(params, "mpa_tanggal", "[Tanggal MPA]", "[Tanggal MPA]")
+    tanggal_sp3mk = _pv(params, "tanggal_sp3mk", "[Tanggal SP3MK]", "[Tanggal SP3MK]")
+    durasi_kontrak_hari = _hari("durasi_kontrak_hari", "[Durasi kontrak hari]", "[Durasi kontrak hari]")
+    tanggal_akhir_kontrak = _pv(params, "tanggal_akhir_kontrak", "[Tanggal Akhir Kontrak]", "[Tanggal Akhir Kontrak]")
 
     mpp_words = _num_words(mpp_hari)
     mpl_words = _num_words(mpl_hari)
@@ -771,7 +775,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     r6.font.name = "Arial"
     r6.font.size = Pt(11)
 
-    contract_ref = _pv(params, "contract_ref", "SP-068/PND900000/2024-S0", "[Nomor Kontrak]")
+    contract_ref = _pv(params, "contract_ref", "[Nomor Kontrak]", "[Nomor Kontrak]")
     r7 = title_p.add_run(f"Ref. Kontrak No.{contract_ref}")
     r7.font.name = "Arial"
     r7.font.size = Pt(10.5)
@@ -925,8 +929,8 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     r.font.name = "Arial"
     r.font.size = Pt(10)
 
-    contract_date = _pv(params, "contract_date", "25 April 2024", "[Tanggal Kontrak]")
-    prev_amendment_date = _pv(params, "prev_amendment_date", "15 Agustus 2025", "[Tanggal Amendemen Sebelumnya]")
+    contract_date = _pv(params, "contract_date", "[Tanggal Kontrak]", "[Tanggal Kontrak]")
+    prev_amendment_date = _pv(params, "prev_amendment_date", "[Tanggal Amendemen Sebelumnya]", "[Tanggal Amendemen Sebelumnya]")
 
     # Item 1
     p1 = doc.add_paragraph()
@@ -1171,8 +1175,8 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
         r.font.size = Pt(9.5)
 
     # V. Perubahan Jangka Waktu Pelaksanaan / SP3MK
-    tanggal_sp3mk = _pv(params, "tanggal_sp3mk", "14 Maret 2024", "[Tanggal SP3MK]")
-    nomor_sp3mk = _pv(params, "nomor_sp3mk", "SP3MK-007/PND900000/2024-S0", "[Nomor SP3MK]")
+    tanggal_sp3mk = _pv(params, "tanggal_sp3mk", "[Tanggal SP3MK]", "[Tanggal SP3MK]")
+    nomor_sp3mk = _pv(params, "nomor_sp3mk", "[Nomor SP3MK]", "[Nomor SP3MK]")
     durasi_mpp = _pnum(params, "durasi_bulan_pemeliharaan", 6, "[jumlah]")
     if not jenis or "waktu" in jenis:
         p_v = doc.add_paragraph()
@@ -1203,7 +1207,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     r.font.size = Pt(9.5)
 
     # VII. Satu Kesatuan Tak Terpisahkan
-    tanggal_berlaku = _pv(params, "tanggal_berlaku_amendemen", "04 September 2025", "[Tanggal Berlaku Amendemen]")
+    tanggal_berlaku = _pv(params, "tanggal_berlaku_amendemen", "[Tanggal Berlaku Amendemen]", "[Tanggal Berlaku Amendemen]")
     p_vii = doc.add_paragraph()
     p_vii.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     p_vii.paragraph_format.left_indent = Inches(0.4)

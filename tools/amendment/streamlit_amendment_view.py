@@ -95,7 +95,7 @@ def render_amendment_generator_page() -> None:
     # 1. Pilih Kontrak Acuan (Menyertakan Template Standar Resmi IKN)
     st.markdown("##### 1. Pilih Kontrak Acuan")
     contract_options = {
-        "template_ikn": "⭐ Template Acuan Resmi: Pembangunan DPPU Nusantara IKN (SP-068/PND900000/2024-S0)"
+        "template_ikn": "⭐ Template Acuan Resmi: Pembangunan DPPU Nusantara IKN"
     }
     for c in available_contracts:
         label = f"{c['project_name'][:60]}... (ID: {c['id'][:8]})" if len(c["project_name"]) > 60 else f"{c['project_name']} (ID: {c['id'][:8]})"
@@ -116,7 +116,7 @@ def render_amendment_generator_page() -> None:
         contract_data = {
             "id": "template_ikn",
             "project_name": "Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara",
-            "contract_ref": "SP-068/PND900000/2024-S0",
+            "contract_ref": "",
             "docx": b"",
         }
     else:
