@@ -90,7 +90,7 @@ const PENDING_MAX_MS = 3 * 60 * 1000
 // Nilai awal kosong: data proyek (nama, kontraktor, nilai, jadwal) tidak boleh berasal dari contoh IKN.
 // Template IKN mengisi form dari API (/contract-context/template_ikn).
 const DEFAULT_FORM = {
-  contract_id: 'template_ikn',
+  contract_id: UPLOAD_CONTRACT,
   project_name: '',
   contract_ref: '',
   contract_date: '',
@@ -150,7 +150,8 @@ export default function AmandemenPage() {
 
   const [tab, setTab] = useSessionState(PAGE, 'tab', 'generate') // 'generate' | 'history'
   const [contracts, setContracts] = useState([])
-  const [selectedContractId, setSelectedContractId] = useSessionState(PAGE, 'contractId', 'template_ikn')
+  // Alur utama = unggah dokumen; template IKN hanya bila dipilih eksplisit (kunci sesi baru agar pilihan lama tidak terbawa).
+  const [selectedContractId, setSelectedContractId] = useSessionState(PAGE, 'contractId2', UPLOAD_CONTRACT)
   const [loadingContracts, setLoadingContracts] = useState(false)
   const [loadingContext, setLoadingContext] = useState(false)
   const [generating, setGenerating] = useState(false)
@@ -165,7 +166,7 @@ export default function AmandemenPage() {
   const [historyList, setHistoryList] = useState([])
   const [loadingHistory, setLoadingHistory] = useState(false)
 
-  const [form, setForm] = useSessionState(PAGE, 'form', DEFAULT_FORM)
+  const [form, setForm] = useSessionState(PAGE, 'form2', DEFAULT_FORM)
 
   // Hasil isi otomatis (status per field, daftar dokumen, issues, info tingkat/jenis). Berkas tidak disimpan di sesi.
   const [fieldStatus, setFieldStatus] = useSessionState(PAGE, 'fieldStatus', {})
@@ -327,7 +328,9 @@ export default function AmandemenPage() {
   useEffect(() => {
     if (initialContextLoaded.current) return
     initialContextLoaded.current = true
-    if (!form.project_name) Promise.resolve().then(() => loadContractContext(selectedContractId))
+    if (!form.project_name && selectedContractId !== UPLOAD_CONTRACT) {
+      Promise.resolve().then(() => loadContractContext(selectedContractId))
+    }
   }, [form.project_name, selectedContractId, loadContractContext])
 
   useEffect(() => {
