@@ -72,10 +72,9 @@ class HitungRekapTest(unittest.TestCase):
         self.assertAlmostEqual(3790000, h["pembulatan"])
         self.assertAlmostEqual(3780000, h["total_sebelum_bulat"])
 
-    @unittest.expectedFailure  # kontradiksi dengan brief §2.1 (ceil ke 100.000) dan test_persen_risiko_diubah; dilaporkan
     def test_total_pas_kelipatan_tidak_naik(self):
-        h = rekap.hitung_rekap([{"uraian": "Satu", "material": 1000000, "jasa": 250000}], persen_risiko=0)
-        self.assertAlmostEqual(1250000, h["pembulatan"])
+        h = rekap.hitung_rekap([{"uraian": "Satu", "material": 1000000, "jasa": 200000}], persen_risiko=0)
+        self.assertAlmostEqual(1200000, h["pembulatan"])  # sudah kelipatan 100.000: tidak naik
 
     def test_selisih_kecil_tanpa_peringatan(self):
         h = rekap.hitung_rekap(BARIS, nilai_baru=3850000)  # selisih -50.000 <= 100.000
