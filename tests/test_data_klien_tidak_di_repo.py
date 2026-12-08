@@ -58,8 +58,6 @@ class DataKlienTidakDiRepoTest(unittest.TestCase):
 
 @unittest.skipUnless(_basis(), "kunci jawaban (_string_basis) tidak tersedia")
 class StringBasisTidakDiRepoTest(unittest.TestCase):
-    # hapus saat merge N
-    @unittest.expectedFailure
     def test_tidak_ada_string_basis(self):
         basis = [(i, s.casefold()) for i, s in enumerate(_basis())]
         temuan = []

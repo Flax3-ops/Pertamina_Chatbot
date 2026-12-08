@@ -52,8 +52,6 @@ def _ctx_ikn() -> dict:
     return extract_context_from_contract({"id": "template_ikn", "project_name": "", "docx": b""})
 
 
-# hapus saat merge N
-@unittest.expectedFailure
 @unittest.skipUnless(_basis(), "kunci jawaban (_string_basis) tidak tersedia")
 class PlaceholderPerwakilanTest(unittest.TestCase):
     def test_docx_template_ikn_memakai_placeholder(self):
