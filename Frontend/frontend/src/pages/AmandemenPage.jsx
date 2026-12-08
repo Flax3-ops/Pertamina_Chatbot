@@ -24,6 +24,9 @@ import { amendmentService, jobService, getErrorMessage } from '../services/api'
 import { useSessionState, readSession, writeSession, removeSession } from '../hooks/useSessionState'
 import FieldStatusBadge from '../components/FieldStatusBadge'
 import AmandemenRingkasan from '../components/AmandemenRingkasan'
+import AmandemenRekap from '../components/AmandemenRekap'
+import AmandemenLingkup from '../components/AmandemenLingkup'
+import { barisUntukApi, keAngka } from '../components/rekapHitung'
 import { AUTO_LEVEL, LEVEL_OPTIONS, JENIS_OPTIONS, WAKTU_MASUKAN, WAKTU_KELUARAN } from '../components/amandemenKonstanta'
 
 // Opsi dropdown kontrak untuk kontrak induk dari luar aplikasi (kontrak-02 §10.3).
@@ -31,8 +34,6 @@ const UPLOAD_CONTRACT = '__upload__'
 const TEMPLATE_IKN = 'template_ikn'
 const MAX_FILES = 10
 const MAX_FILE_BYTES = 20 * 1024 * 1024
-const PERINGATAN_NILAI =
-  'Amandemen bernilai: rekap harga Lampiran C belum tervalidasi (T-01). Jangan dipakai untuk kontrak sungguhan.'
 // Key hasil hitung-waktu (kontrak-02 §9.2) yang mengisi form.
 const HITUNG_KEYS = WAKTU_KELUARAN
 // Key konteks isi otomatis yang dipetakan satu-satu ke field form (selain dasar_dokumen).
@@ -171,6 +172,11 @@ export default function AmandemenPage() {
   // Hasil isi otomatis (status per field, daftar dokumen, issues, info tingkat/jenis). Berkas tidak disimpan di sesi.
   const [fieldStatus, setFieldStatus] = useSessionState(PAGE, 'fieldStatus', {})
   const [autofill, setAutofill] = useSessionState(PAGE, 'autofill', null)
+  // Rekap harga Lampiran C (diisi pengguna) dan rincian lingkup B-II (usulan dari isi otomatis, bisa disunting).
+  const [rekapBaris, setRekapBaris] = useSessionState(PAGE, 'rekapBaris', [])
+  const [persenRisiko, setPersenRisiko] = useSessionState(PAGE, 'persenRisiko', '8')
+  const [pembulatanRekap, setPembulatanRekap] = useSessionState(PAGE, 'pembulatanRekap', '')
+  const [scopeItems, setScopeItemsState] = useSessionState(PAGE, 'scopeItems', [])
   const [contractFile, setContractFile] = useState(null)
   const [baseFiles, setBaseFiles] = useState([])
   const [useLlm, setUseLlm] = useState(true)
@@ -187,6 +193,11 @@ export default function AmandemenPage() {
   // Tanda masukan waktu terakhir yang sudah dihitung (mencegah hitung ulang berulang); undefined = belum diinisialisasi.
   const lastHitungRef = useRef(undefined)
   const hitungRef = useRef(null)
+
+  const setScopeItems = (val) => {
+    touchedRef.current.add('scope_items')
+    setScopeItemsState(val)
+  }
 
   const setField = (key, val) => {
     touchedRef.current.add(key)
@@ -220,6 +231,7 @@ export default function AmandemenPage() {
   const resetAutofill = () => {
     touchedRef.current = new Set()
     setFieldStatus({})
+    setScopeItemsState([])
     setAutofill(null)
     setAutofillError('')
     setHitungError('')
@@ -427,6 +439,8 @@ export default function AmandemenPage() {
       }
       return next
     })
+    const scopeBaru = Array.isArray(ctx.scope_items) && ctx.scope_items.length ? ctx.scope_items : res.field_status?.scope_items?.value
+    if (!touched.has('scope_items') && Array.isArray(scopeBaru) && scopeBaru.length) setScopeItemsState(scopeBaru)
     setFieldStatus((prev) => {
       const next = { ...prev }
       for (const [key, st] of Object.entries(res.field_status || {})) {
@@ -622,6 +636,10 @@ export default function AmandemenPage() {
         tambahan_hari: numOrNull(form.tambahan_hari),
         masa_pemeliharaan_hari: numOrNull(form.masa_pemeliharaan_hari),
         huruf_awal_dasar: (form.huruf_awal_dasar || '').trim() || null,
+        rekap_harga: !isTemplate && jenisDipilih.includes('nilai') && barisUntukApi(rekapBaris).length ? barisUntukApi(rekapBaris) : null,
+        persen_risiko: keAngka(persenRisiko) ?? 8,
+        pembulatan_rekap: keAngka(pembulatanRekap),
+        scope_items: !isTemplate && jenisDipilih.includes('lingkup') && scopeItems.length ? scopeItems : null,
         field_status: !isTemplate && Object.keys(fieldStatus || {}).length ? fieldStatus : null,
       }
 
@@ -1539,14 +1557,30 @@ export default function AmandemenPage() {
             </>
           )}
 
+          {!isTemplate && jenisDipilih.includes('nilai') && (
+            <AmandemenRekap
+              baris={rekapBaris}
+              onBaris={setRekapBaris}
+              persenRisiko={persenRisiko}
+              onPersenRisiko={setPersenRisiko}
+              pembulatan={pembulatanRekap}
+              onPembulatan={setPembulatanRekap}
+              nilaiBaru={form.nilai_pekerjaan_baru}
+            />
+          )}
+
+          {!isTemplate && jenisDipilih.includes('lingkup') && (
+            <AmandemenLingkup items={scopeItems} onItems={setScopeItems} status={fieldStatus?.scope_items} />
+          )}
+
           <div>
-            {tampilkanNilaiWarning && (
+            {tampilkanNilaiWarning && autofill?.peringatan && (
               <div
                 role="alert"
-                className="mb-3 flex items-start gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300"
+                className="mb-3 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{autofill?.peringatan || PERINGATAN_NILAI}</span>
+                <span>{autofill.peringatan}</span>
               </div>
             )}
             <button
