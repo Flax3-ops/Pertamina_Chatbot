@@ -59,8 +59,6 @@ class _Seam:
             p.stop()
 
 
-# hapus saat merge D
-@unittest.expectedFailure
 class GeneratedFilesFungsiTest(unittest.TestCase):
     def test_simpan_lalu_ambil(self):
         with _Seam():
@@ -105,8 +103,6 @@ class GeneratedFilesFungsiTest(unittest.TestCase):
                 self.assertIsNone(gf.ambil("a.docx"))
 
 
-# hapus saat merge D
-@unittest.expectedFailure
 class DownloadEndpointPersistenTest(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient

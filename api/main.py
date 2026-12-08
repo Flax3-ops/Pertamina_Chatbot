@@ -735,7 +735,23 @@ def download_file(filename: str):
                 except Exception:
                     pass
             if not file_path.exists():
-                raise HTTPException(status_code=404, detail=f"File {safe_filename} tidak ditemukan.")
+                from fastapi.responses import Response
+                from tools import generated_files
+                stored = generated_files.ambil(safe_filename)
+                if stored:
+                    return Response(
+                        content=stored[0],
+                        media_type=stored[1],
+                        headers={"Content-Disposition": f'attachment; filename="{safe_filename}"'},
+                    )
+                raise HTTPException(
+                    status_code=404,
+                    detail=(
+                        f"File {safe_filename} tidak ditemukan. Hasil konversi disimpan sementara di server "
+                        "dan bisa hilang setelah server dimulai ulang. Minta asisten mengonversi dokumennya "
+                        "lagi, lalu unduh dengan tautan yang baru."
+                    ),
+                )
 
     media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     if safe_filename.lower().endswith(".pdf"):
