@@ -1,6 +1,6 @@
 """Test kontrak OCR lokal (kontrak-03 §2, §5.1). TERKUNCI: hanya koordinator yang mengubah.
 
-Kelas bertanda expectedFailure memakai fungsi stub; koordinator menghapus penandanya saat paket O di-merge.
+Semua penanda expectedFailure sudah dihapus saat paket pemilik di-merge.
 Fixture sintetis saja (teks palsu dirender ke gambar di memori); tanpa Tesseract, tanpa jaringan.
 """
 from __future__ import annotations

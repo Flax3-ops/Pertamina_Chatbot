@@ -1,6 +1,6 @@
 """Test kontrak unduhan persisten (kontrak-03 §3, §5.1). TERKUNCI: hanya koordinator yang mengubah.
 
-Kelas bertanda expectedFailure memakai fungsi stub; koordinator menghapus penandanya saat paket D di-merge.
+Semua penanda expectedFailure sudah dihapus saat paket pemilik di-merge.
 DB tidak disentuh: seam _put/_get/_prune di-patch.
 """
 from __future__ import annotations
