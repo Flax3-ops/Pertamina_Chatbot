@@ -17,28 +17,24 @@ import {
   RotateCcw,
   Upload,
   X,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react'
 import { amendmentService, jobService, getErrorMessage } from '../services/api'
 import { useSessionState, readSession, writeSession, removeSession } from '../hooks/useSessionState'
 import FieldStatusBadge from '../components/FieldStatusBadge'
+import AmandemenRingkasan from '../components/AmandemenRingkasan'
+import { AUTO_LEVEL, LEVEL_OPTIONS, JENIS_OPTIONS, WAKTU_MASUKAN, WAKTU_KELUARAN } from '../components/amandemenKonstanta'
 
 // Opsi dropdown kontrak untuk kontrak induk dari luar aplikasi (kontrak-02 §10.3).
 const UPLOAD_CONTRACT = '__upload__'
 const TEMPLATE_IKN = 'template_ikn'
-const AUTO_LEVEL = '__auto__'
 const MAX_FILES = 10
 const MAX_FILE_BYTES = 20 * 1024 * 1024
-const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
-const LEVEL_OPTIONS = ROMAN.map((r) => `Amendemen ${r}`)
-const JENIS_OPTIONS = [
-  { value: 'waktu', label: 'Waktu' },
-  { value: 'nilai', label: 'Nilai' },
-  { value: 'lingkup', label: 'Lingkup' },
-]
 const PERINGATAN_NILAI =
   'Amandemen bernilai: rekap harga Lampiran C belum tervalidasi (T-01). Jangan dipakai untuk kontrak sungguhan.'
 // Key hasil hitung-waktu (kontrak-02 §9.2) yang mengisi form.
-const HITUNG_KEYS = ['mpl_hari', 'mpp_hari', 'mpl_tanggal', 'mpa_tanggal', 'tanggal_berlaku_amendemen', 'tanggal_akhir_kontrak']
+const HITUNG_KEYS = WAKTU_KELUARAN
 // Key konteks isi otomatis yang dipetakan satu-satu ke field form (selain dasar_dokumen).
 const AUTOFILL_KEYS = [
   'project_name', 'contract_ref', 'contract_date', 'tanggal_amendemen', 'company_rep_name', 'company_rep_title',
@@ -47,6 +43,19 @@ const AUTOFILL_KEYS = [
   'tambahan_pekerjaan', 'tanggal_mulai_pekerjaan', 'mpl_awal_hari', 'tambahan_hari', 'masa_pemeliharaan_hari',
   'huruf_awal_dasar', 'mpa_hari', ...HITUNG_KEYS,
 ]
+
+// Penanda dokumen yang dibutuhkan untuk isi otomatis tetapi belum diunggah.
+function BintangBelumUnggah() {
+  return (
+    <span
+      title="Belum diunggah"
+      aria-label="belum diunggah"
+      className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-rose-600 text-[11px] leading-none font-bold text-white"
+    >
+      *
+    </span>
+  )
+}
 
 function ringkasHalaman(halaman) {
   const nomor = (Array.isArray(halaman) ? halaman : [])
@@ -169,8 +178,14 @@ export default function AmandemenPage() {
   const [autofillError, setAutofillError] = useState('')
   const [hitungBusy, setHitungBusy] = useState(false)
   const [hitungError, setHitungError] = useState('')
+  // Field yang sudah dikonfirmasi pengguna pada daftar "Mohon dicek"; bagian manual (form lengkap) terlipat bawaan.
+  const [dikonfirmasi, setDikonfirmasi] = useSessionState(PAGE, 'dikonfirmasi', [])
+  const [manualOpen, setManualOpen] = useSessionState(PAGE, 'manualOpen', false)
   // Field yang sudah disentuh pengguna sejak pemuatan terakhir: tidak ditimpa isi otomatis.
   const touchedRef = useRef(new Set())
+  // Tanda masukan waktu terakhir yang sudah dihitung (mencegah hitung ulang berulang); undefined = belum diinisialisasi.
+  const lastHitungRef = useRef(undefined)
+  const hitungRef = useRef(null)
 
   const setField = (key, val) => {
     touchedRef.current.add(key)
@@ -207,7 +222,10 @@ export default function AmandemenPage() {
     setAutofill(null)
     setAutofillError('')
     setHitungError('')
+    setDikonfirmasi([])
   }
+
+  const konfirmasi = (keys) => setDikonfirmasi((prev) => [...new Set([...(Array.isArray(prev) ? prev : []), ...keys])])
 
   // 1. Load available contracts on mount
   const loadContracts = useCallback(async () => {
@@ -277,13 +295,14 @@ export default function AmandemenPage() {
         touchedRef.current = new Set()
         setFieldStatus({})
         setAutofill(null)
+        setDikonfirmasi([])
       } catch (err) {
         setError(getErrorMessage(err, 'Gagal memuat konteks kontrak acuan.'))
       } finally {
         setLoadingContext(false)
       }
     },
-    [setForm, setFieldStatus, setAutofill]
+    [setForm, setFieldStatus, setAutofill, setDikonfirmasi]
   )
 
   // 3. Load history
@@ -377,6 +396,8 @@ export default function AmandemenPage() {
     const touched = touchedRef.current
     const level = res.amendment_level || null
     const jenis = res.jenis_amandemen || null
+    setDikonfirmasi([])
+    lastHitungRef.current = null // paksa hitung-waktu otomatis setelah isi otomatis
     setForm((prev) => {
       const next = { ...prev }
       for (const key of AUTOFILL_KEYS) {
@@ -451,18 +472,49 @@ export default function AmandemenPage() {
           metode: 'dihitung',
           perlu_dicek: true,
           source: null,
-          catatan: 'dari tombol Hitung ulang tanggal',
+          catatan: 'dihitung dari masukan waktu',
         }
         touchedRef.current.add(key)
       }
       setForm((f) => ({ ...f, ...baru }))
-      setFieldStatus((prev) => ({ ...prev, ...status }))
+      // Status konflik dari dokumen dipertahankan agar pengguna tetap melihat pilihan alternatifnya.
+      setFieldStatus((prev) => {
+        const next = { ...prev }
+        for (const [key, st] of Object.entries(status)) {
+          if (prev?.[key]?.status !== 'konflik') next[key] = st
+        }
+        return next
+      })
     } catch (err) {
       if (mountedRef.current) setHitungError(getErrorMessage(err, 'Gagal menghitung ulang tanggal.'))
     } finally {
       if (mountedRef.current) setHitungBusy(false)
     }
   }
+
+  // Hitung otomatis (tanpa tombol) bila masukan waktu inti lengkap; ulang saat masukan berubah.
+  useEffect(() => {
+    hitungRef.current = handleHitungWaktu
+  })
+  const waktuSig = WAKTU_MASUKAN.map((k) => String(form[k] ?? '')).join('|')
+  const waktuLengkap = Boolean(
+    String(form.tanggal_mulai_pekerjaan ?? '').trim() &&
+      String(form.mpl_awal_hari ?? '') !== '' &&
+      String(form.mpa_hari ?? '') !== ''
+  )
+  useEffect(() => {
+    if (!autofill || isTemplate) return undefined
+    if (lastHitungRef.current === undefined) {
+      lastHitungRef.current = waktuSig // sesi dipulihkan: jangan hitung ulang tanpa perubahan
+      return undefined
+    }
+    if (!waktuLengkap || lastHitungRef.current === waktuSig) return undefined
+    const t = setTimeout(() => {
+      lastHitungRef.current = waktuSig
+      hitungRef.current?.()
+    }, 600)
+    return () => clearTimeout(t)
+  }, [autofill, isTemplate, waktuLengkap, waktuSig])
 
   const pilihBerkasDasar = (e) => {
     const dipilih = Array.from(e.target.files || [])
@@ -582,6 +634,621 @@ export default function AmandemenPage() {
     }
   }
 
+  // Form lengkap (bagian 2-5): tampil langsung untuk template IKN, terlipat sebagai "Isi manual tanpa dokumen" selain itu.
+  const manualForm = (
+    <div className="space-y-6">
+            <hr className="border-slate-100" />
+
+            {/* Section 2: Pokok Kontrak & Para Pihak */}
+            <div>
+              <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-700">
+                <FileText className="h-4 w-4" />
+                2. Pokok-Pokok Kontrak & Identitas Para Pihak
+              </h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {!isTemplate && (
+                  <fieldset className="sm:col-span-2">
+                    <legend className="mb-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                      Jenis Amandemen <span className="text-rose-600 dark:text-rose-400">*</span>
+                    </legend>
+                    <div className="flex flex-wrap gap-4">
+                      {JENIS_OPTIONS.map((o) => (
+                        <label key={o.value} className="inline-flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            name="jenis_amandemen"
+                            checked={jenisDipilih.includes(o.value)}
+                            onChange={() => toggleJenis(o.value)}
+                          />
+                          {o.label}
+                        </label>
+                      ))}
+                    </div>
+                    {autofill?.jenis?.otomatis && (
+                      <p className="mt-1.5 text-xs text-slate-500">
+                        Terisi otomatis
+                        {autofill.jenis.sumber?.filename
+                          ? ` dari ${autofill.jenis.sumber.filename}${autofill.jenis.sumber.halaman ? ` hal. ${autofill.jenis.sumber.halaman}` : ''}`
+                          : ''}
+                        , mohon dicek.
+                      </p>
+                    )}
+                    {autofill?.jenis && !autofill.jenis.otomatis && jenisDipilih.length === 0 && (
+                      <p className="mt-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                        Jenis tidak dapat ditentukan dari dokumen; pilih minimal satu jenis.
+                      </p>
+                    )}
+                    {jenisDipilih.length === 0 && (
+                      <p className="mt-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                        Pilih minimal satu jenis amandemen.
+                      </p>
+                    )}
+                  </fieldset>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="amd-level"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Tingkat Amendemen <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <select
+                    id="amd-level"
+                    name="amendment_level"
+                    value={levelInfo && form.level_auto && levelInfo.bisa_otomatis ? AUTO_LEVEL : form.amendment_level}
+                    onChange={(e) => handleLevelChange(e.target.value)}
+                    className="input-field"
+                  >
+                    {levelInfo && (
+                      <option value={AUTO_LEVEL} disabled={!levelInfo.bisa_otomatis || !levelInfo.label}>
+                        {levelInfo.bisa_otomatis && levelInfo.label
+                          ? `Otomatis — ${levelInfo.label}${levelInfo.sumber ? ` (${levelInfo.sumber})` : ''}`
+                          : 'Otomatis — tidak dapat ditentukan, pilih manual'}
+                      </option>
+                    )}
+                    {!form.amendment_level && <option value="">Pilih tingkat…</option>}
+                    {form.amendment_level && !LEVEL_OPTIONS.includes(form.amendment_level) && (
+                      <option value={form.amendment_level}>{form.amendment_level}</option>
+                    )}
+                    {LEVEL_OPTIONS.map((lv) => (
+                      <option key={lv} value={lv}>
+                        {lv}
+                      </option>
+                    ))}
+                  </select>
+                  {badge('amendment_level')}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="amd-ref"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Nomor Referensi Kontrak Induk <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    id="amd-ref"
+                    name="contract_ref"
+                    value={form.contract_ref}
+                    onChange={(e) => setField('contract_ref', e.target.value)}
+                    placeholder="cth. SP-068/PND900000/2024-S0"
+                    required
+                    className="input-field"
+                  />
+  {badge('contract_ref')}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="amd-date"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Tanggal Kontrak Induk <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    id="amd-date"
+                    name="contract_date"
+                    value={form.contract_date}
+                    onChange={(e) => setField('contract_date', e.target.value)}
+                    placeholder="cth. 25 April 2024"
+                    required
+                    className="input-field"
+                  />
+  {badge('contract_date')}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="amd-sign-date"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Tanggal Amandemen Ditandatangani
+                  </label>
+                  <input
+                    id="amd-sign-date"
+                    name="tanggal_amendemen"
+                    value={form.tanggal_amendemen}
+                    onChange={(e) => setField('tanggal_amendemen', e.target.value)}
+                    placeholder="cth. 02 Desember 2025 (kosongkan untuk hari ini)"
+                    className="input-field"
+                  />
+  {badge('tanggal_amendemen')}
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="amd-project"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Nama Pekerjaan / Proyek <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    id="amd-project"
+                    name="project_name"
+                    value={form.project_name}
+                    onChange={(e) => setField('project_name', e.target.value)}
+                    placeholder="Nama lengkap pekerjaan proyek"
+                    required
+                    className="input-field"
+                  />
+  {badge('project_name')}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="amd-comp-rep"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Pejabat Perusahaan (Pertamina)
+                  </label>
+                  <input
+                    id="amd-comp-rep"
+                    name="company_rep_name"
+                    value={form.company_rep_name}
+                    onChange={(e) => setField('company_rep_name', e.target.value)}
+                    placeholder="Nama pejabat berwenang"
+                    className="input-field"
+                  />
+  {badge('company_rep_name')}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="amd-comp-title"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Jabatan Pejabat Perusahaan
+                  </label>
+                  <input
+                    id="amd-comp-title"
+                    name="company_rep_title"
+                    value={form.company_rep_title}
+                    onChange={(e) => setField('company_rep_title', e.target.value)}
+                    placeholder="Jabatan"
+                    className="input-field"
+                  />
+  {badge('company_rep_title')}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="amd-contractor"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Nama Kontraktor <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    id="amd-contractor"
+                    name="contractor_name"
+                    value={form.contractor_name}
+                    onChange={(e) => setField('contractor_name', e.target.value)}
+                    placeholder="Nama PT Kontraktor"
+                    required
+                    className="input-field"
+                  />
+  {badge('contractor_name')}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="amd-contractor-rep"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Pejabat Kontraktor
+                  </label>
+                  <input
+                    id="amd-contractor-rep"
+                    name="contractor_rep_name"
+                    value={form.contractor_rep_name}
+                    onChange={(e) => setField('contractor_rep_name', e.target.value)}
+                    placeholder="Nama direktur / pejabat kontraktor"
+                    className="input-field"
+                  />
+  {badge('contractor_rep_name')}
+                </div>
+              </div>
+            </div>
+
+            <hr className="border-slate-100" />
+
+            {/* Section 3: Harga Kontrak (Lampiran C-I) */}
+            <div>
+              <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-700">
+                <DollarSign className="h-4 w-4" />
+                3. Harga Kontrak & Ketentuan Pembayaran (Lampiran C-I)
+              </h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="amd-nilai"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Nilai Pekerjaan Baru (Rp) <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    id="amd-nilai"
+                    name="nilai_pekerjaan_baru"
+                    type="number"
+                    min="0"
+                    step="100000"
+                    value={form.nilai_pekerjaan_baru}
+                    onChange={(e) => setField('nilai_pekerjaan_baru', e.target.value)}
+                    required
+                    className="input-field"
+                  />
+  {badge('nilai_pekerjaan_baru')}
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Format:{' '}
+                    <strong className="text-slate-800 dark:text-slate-200">
+                      {formatRupiah(form.nilai_pekerjaan_baru)}
+                    </strong>{' '}
+                    (belum PPN)
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="amd-berlaku"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Tanggal Mulai Berlaku Amendemen
+                  </label>
+                  <input
+                    id="amd-berlaku"
+                    name="tanggal_berlaku_amendemen"
+                    value={form.tanggal_berlaku_amendemen}
+                    onChange={(e) => setField('tanggal_berlaku_amendemen', e.target.value)}
+                    placeholder="cth. 04 September 2025"
+                    className="input-field"
+                  />
+  {badge('tanggal_berlaku_amendemen')}
+                </div>
+              </div>
+            </div>
+
+            <hr className="border-slate-100" />
+
+            {/* Section 4: Waktu Pelaksanaan (Lampiran D-II) */}
+            <div>
+              <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-700">
+                <Clock className="h-4 w-4" />
+                4. Jangka Waktu & Jadwal Pelaksanaan (Lampiran D-II)
+              </h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="amd-mpp" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Masa Penyelesaian Pekerjaan (MPP) Hari <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    id="amd-mpp"
+                    name="mpp_hari"
+                    type="number"
+                    value={form.mpp_hari}
+                    onChange={(e) => setField('mpp_hari', e.target.value)}
+                    required
+                    className="input-field"
+                  />
+  {badge('mpp_hari')}
+                </div>
+                <div>
+                  <label htmlFor="amd-mpl" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Masa Penyelesaian Lingkup (MPL) Hari <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    id="amd-mpl"
+                    name="mpl_hari"
+                    type="number"
+                    value={form.mpl_hari}
+                    onChange={(e) => setField('mpl_hari', e.target.value)}
+                    required
+                    className="input-field"
+                  />
+  {badge('mpl_hari')}
+                </div>
+                <div>
+                  <label htmlFor="amd-mpa" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                    Masa Penyelesaian Adm (MPA) Hari <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    id="amd-mpa"
+                    name="mpa_hari"
+                    type="number"
+                    value={form.mpa_hari}
+                    onChange={(e) => setField('mpa_hari', e.target.value)}
+                    required
+                    className="input-field"
+                  />
+  {badge('mpa_hari')}
+                </div>
+              </div>
+
+              {!isTemplate && (
+                <div className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="amd-mulai" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                        Tanggal Mulai Pekerjaan
+                      </label>
+                      <input
+                        id="amd-mulai"
+                        name="tanggal_mulai_pekerjaan"
+                        value={form.tanggal_mulai_pekerjaan ?? ''}
+                        onChange={(e) => setField('tanggal_mulai_pekerjaan', e.target.value)}
+                        placeholder="cth. 03 Desember 2024"
+                        className="input-field"
+                      />
+  {badge('tanggal_mulai_pekerjaan')}
+                    </div>
+                    <div>
+                      <label htmlFor="amd-mpl-awal" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                        MPL Awal (Hari)
+                      </label>
+                      <input
+                        id="amd-mpl-awal"
+                        name="mpl_awal_hari"
+                        type="number"
+                        min="0"
+                        value={form.mpl_awal_hari ?? ''}
+                        onChange={(e) => setField('mpl_awal_hari', e.target.value)}
+                        className="input-field"
+                      />
+  {badge('mpl_awal_hari')}
+                    </div>
+                    <div>
+                      <label htmlFor="amd-tambah-hari" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                        Tambahan Hari
+                      </label>
+                      <input
+                        id="amd-tambah-hari"
+                        name="tambahan_hari"
+                        type="number"
+                        min="0"
+                        value={form.tambahan_hari ?? ''}
+                        onChange={(e) => setField('tambahan_hari', e.target.value)}
+                        className="input-field"
+                      />
+  {badge('tambahan_hari')}
+                    </div>
+                    <div>
+                      <label htmlFor="amd-mp-hari" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                        Masa Pemeliharaan (Hari)
+                      </label>
+                      <input
+                        id="amd-mp-hari"
+                        name="masa_pemeliharaan_hari"
+                        type="number"
+                        min="0"
+                        value={form.masa_pemeliharaan_hari ?? ''}
+                        onChange={(e) => setField('masa_pemeliharaan_hari', e.target.value)}
+                        className="input-field"
+                      />
+  {badge('masa_pemeliharaan_hari')}
+                    </div>
+                    <div>
+                      <label htmlFor="amd-durasi-kontrak" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                        Masa Berlaku Kontrak setelah MPP dan MP (Hari)
+                      </label>
+                      <input
+                        id="amd-durasi-kontrak"
+                        name="durasi_kontrak_hari"
+                        type="number"
+                        min="0"
+                        value={form.durasi_kontrak_hari ?? ''}
+                        onChange={(e) => setField('durasi_kontrak_hari', e.target.value)}
+                        className="input-field"
+                      />
+  {badge('durasi_kontrak_hari')}
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleHitungWaktu}
+                      disabled={hitungBusy}
+                      className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700"
+                    >
+                      {hitungBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                      Hitung ulang tanggal
+                    </button>
+                    <span className="text-xs text-slate-500">
+                      Mengisi MPL, MPP, tanggal MPL/MPA, tanggal berlaku, dan tanggal akhir kontrak.
+                    </span>
+                  </div>
+                  {hitungError && (
+                    <p role="alert" className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">
+                      {hitungError}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="amd-mpl-tgl"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Target Tanggal Selesai MPL
+                  </label>
+                  <input
+                    id="amd-mpl-tgl"
+                    name="mpl_tanggal"
+                    value={form.mpl_tanggal}
+                    onChange={(e) => setField('mpl_tanggal', e.target.value)}
+                    placeholder="cth. 01 April 2026"
+                    className="input-field"
+                  />
+  {badge('mpl_tanggal')}
+                </div>
+                <div>
+                  <label
+                    htmlFor="amd-mpa-tgl"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Target Tanggal Selesai MPA
+                  </label>
+                  <input
+                    id="amd-mpa-tgl"
+                    name="mpa_tanggal"
+                    value={form.mpa_tanggal}
+                    onChange={(e) => setField('mpa_tanggal', e.target.value)}
+                    placeholder="cth. 30 Juni 2026"
+                    className="input-field"
+                  />
+  {badge('mpa_tanggal')}
+                </div>
+                <div>
+                  <label
+                    htmlFor="amd-akhir"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Tanggal Akhir Jangka Waktu Kontrak
+                  </label>
+                  <input
+                    id="amd-akhir"
+                    name="tanggal_akhir_kontrak"
+                    value={form.tanggal_akhir_kontrak}
+                    onChange={(e) => setField('tanggal_akhir_kontrak', e.target.value)}
+                    placeholder="cth. 25 Juni 2027"
+                    className="input-field"
+                  />
+  {badge('tanggal_akhir_kontrak')}
+                </div>
+                <div>
+                  <label
+                    htmlFor="amd-sp3mk-no"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Nomor SP3MK
+                  </label>
+                  <input
+                    id="amd-sp3mk-no"
+                    name="nomor_sp3mk"
+                    value={form.nomor_sp3mk}
+                    onChange={(e) => setField('nomor_sp3mk', e.target.value)}
+                    placeholder="SP3MK-007/PND900000/2024-S0"
+                    className="input-field"
+                  />
+  {badge('nomor_sp3mk')}
+                </div>
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="amd-sp3mk-tgl"
+                    className="mb-1.5 block text-sm font-semibold text-slate-700"
+                  >
+                    Tanggal SP3MK
+                  </label>
+                  <input
+                    id="amd-sp3mk-tgl"
+                    name="tanggal_sp3mk"
+                    value={form.tanggal_sp3mk}
+                    onChange={(e) => setField('tanggal_sp3mk', e.target.value)}
+                    placeholder="14 Maret 2024"
+                    className="input-field"
+                  />
+  {badge('tanggal_sp3mk')}
+                </div>
+              </div>
+            </div>
+
+            <hr className="border-slate-100" />
+
+            {/* Section 5: Dokumen Acuan & Lingkup (Lampiran G-II & B-I) */}
+            <div className="space-y-4">
+              <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-700">
+                <Calendar className="h-4 w-4" />
+                5. Dokumen Pengadaan & Negosiasi (Lampiran G-II & B-I)
+              </h2>
+
+              <div>
+                <label
+                  htmlFor="amd-lingkup"
+                  className="mb-1.5 block text-sm font-semibold text-slate-700"
+                >
+                  Klausul Lingkup Pekerjaan Utama
+                </label>
+                <textarea
+                  id="amd-lingkup"
+                  name="lingkup_pekerjaan"
+                  rows={3}
+                  value={form.lingkup_pekerjaan}
+                  onChange={(e) => setField('lingkup_pekerjaan', e.target.value)}
+                  className="input-field"
+                />
+  {badge('lingkup_pekerjaan')}
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Klausul ruang lingkup pekerjaan utama pada Pokok-Pokok Kontrak / Lampiran B-I.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="amd-tambahan"
+                  className="mb-1.5 block text-sm font-semibold text-slate-700"
+                >
+                  Tambahan / Perubahan Lingkup Pekerjaan (Opsional)
+                </label>
+                <textarea
+                  id="amd-tambahan"
+                  name="tambahan_pekerjaan"
+                  rows={3}
+                  value={form.tambahan_pekerjaan}
+                  onChange={(e) => setField('tambahan_pekerjaan', e.target.value)}
+                  placeholder="Kosongkan jika tidak ada penambahan lingkup pekerjaan"
+                  className="input-field"
+                />
+  {badge('tambahan_pekerjaan')}
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Kosongkan jika tidak ada penambahan ruang lingkup pekerjaan.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="amd-dasar"
+                  className="mb-1.5 block text-sm font-semibold text-slate-700"
+                >
+                  Dasar Dokumen Perubahan (Satu per baris)
+                </label>
+                <textarea
+                  id="amd-dasar"
+                  name="dasar_dokumen_text"
+                  rows={4}
+                  value={form.dasar_dokumen_text}
+                  onChange={(e) => setField('dasar_dokumen_text', e.target.value)}
+                  className="input-field"
+                />
+  {badge('dasar_dokumen')}
+                <p className="mt-1.5 text-xs text-slate-500">
+                  Daftar surat penawaran kontraktor, notulen war room, risalah rapat pembahasan, dan
+                  berita acara klarifikasi/negosiasi.
+                </p>
+              </div>
+            </div>
+    </div>
+  )
+
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pt-6 pb-20 sm:px-6 lg:pt-8">
       {/* Blue Hero Page Header */}
@@ -665,6 +1332,7 @@ export default function AmandemenPage() {
       {tab === 'generate' && !result && (
         <form
           onSubmit={handleGenerate}
+          noValidate
           className="surface-card space-y-6 p-5 sm:p-6 [&_hr]:border-slate-100 dark:[&_hr]:border-slate-800 [&_h2]:text-blue-700 dark:[&_h2]:text-sky-400 [&_label]:text-slate-700 dark:[&_label]:text-slate-200 [&_p]:text-slate-500 dark:[&_p]:text-slate-400"
         >
           {/* Section 1: Kontrak Acuan */}
@@ -705,7 +1373,7 @@ export default function AmandemenPage() {
             {isUpload && (
               <div className="mt-4">
                 <label htmlFor="amd-contract-file" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Berkas Kontrak Induk (DOCX/PDF) <span className="text-rose-600 dark:text-rose-400">*</span>
+                  Berkas Kontrak Induk (DOCX/PDF) {!contractFile && <BintangBelumUnggah />}
                 </label>
                 <input
                   id="amd-contract-file"
@@ -727,10 +1395,10 @@ export default function AmandemenPage() {
               <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
                 <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
                   <Upload className="h-4 w-4" />
-                  Dokumen dasar amandemen
+                  Dokumen dasar amandemen {baseFiles.length === 0 && <BintangBelumUnggah />}
                 </h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  Unggah nota dinas, notulen, atau berita acara (PDF/DOCX, boleh ZIP). Maksimal {MAX_FILES} berkas, 20 MB
+                  Dokumen ini membuat isian terisi otomatis, jadi Anda hanya perlu melengkapi yang kurang. Unggah nota dinas, notulen, atau berita acara (PDF/DOCX, boleh ZIP). Maksimal {MAX_FILES} berkas, 20 MB
                   per berkas; ZIP dihitung 1 berkas.
                 </p>
                 <input
@@ -821,615 +1489,50 @@ export default function AmandemenPage() {
             )}
           </div>
 
-          <hr className="border-slate-100" />
-
-          {/* Section 2: Pokok Kontrak & Para Pihak */}
-          <div>
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-700">
-              <FileText className="h-4 w-4" />
-              2. Pokok-Pokok Kontrak & Identitas Para Pihak
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {!isTemplate && (
-                <fieldset className="sm:col-span-2">
-                  <legend className="mb-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                    Jenis Amandemen <span className="text-rose-600 dark:text-rose-400">*</span>
-                  </legend>
-                  <div className="flex flex-wrap gap-4">
-                    {JENIS_OPTIONS.map((o) => (
-                      <label key={o.value} className="inline-flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          name="jenis_amandemen"
-                          checked={jenisDipilih.includes(o.value)}
-                          onChange={() => toggleJenis(o.value)}
-                        />
-                        {o.label}
-                      </label>
-                    ))}
-                  </div>
-                  {autofill?.jenis?.otomatis && (
-                    <p className="mt-1.5 text-xs text-slate-500">
-                      Terisi otomatis
-                      {autofill.jenis.sumber?.filename
-                        ? ` dari ${autofill.jenis.sumber.filename}${autofill.jenis.sumber.halaman ? ` hal. ${autofill.jenis.sumber.halaman}` : ''}`
-                        : ''}
-                      , mohon dicek.
-                    </p>
-                  )}
-                  {autofill?.jenis && !autofill.jenis.otomatis && jenisDipilih.length === 0 && (
-                    <p className="mt-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-                      Jenis tidak dapat ditentukan dari dokumen; pilih minimal satu jenis.
-                    </p>
-                  )}
-                  {jenisDipilih.length === 0 && (
-                    <p className="mt-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-                      Pilih minimal satu jenis amandemen.
-                    </p>
-                  )}
-                </fieldset>
+          {isTemplate ? (
+            manualForm
+          ) : (
+            <>
+              <hr className="border-slate-100" />
+              {autofill && (
+                <div>
+                  <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-700">
+                    <FileText className="h-4 w-4" />
+                    2. Tinjau Hasil Isi Otomatis
+                  </h2>
+                  <AmandemenRingkasan
+                    form={form}
+                    fieldStatus={fieldStatus}
+                    autofill={autofill}
+                    jenisDipilih={jenisDipilih}
+                    levelInfo={levelInfo}
+                    onField={setField}
+                    onToggleJenis={toggleJenis}
+                    onLevelChange={handleLevelChange}
+                    dikonfirmasi={Array.isArray(dikonfirmasi) ? dikonfirmasi : []}
+                    onKonfirmasi={konfirmasi}
+                    hitungBusy={hitungBusy}
+                    hitungError={hitungError}
+                  />
+                </div>
               )}
-
-              <div>
-                <label
-                  htmlFor="amd-level"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setManualOpen((v) => !v)}
+                  aria-expanded={manualOpen}
+                  className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  Tingkat Amendemen <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
-                <select
-                  id="amd-level"
-                  name="amendment_level"
-                  value={levelInfo && form.level_auto && levelInfo.bisa_otomatis ? AUTO_LEVEL : form.amendment_level}
-                  onChange={(e) => handleLevelChange(e.target.value)}
-                  className="input-field"
-                >
-                  {levelInfo && (
-                    <option value={AUTO_LEVEL} disabled={!levelInfo.bisa_otomatis || !levelInfo.label}>
-                      {levelInfo.bisa_otomatis && levelInfo.label
-                        ? `Otomatis — ${levelInfo.label}${levelInfo.sumber ? ` (${levelInfo.sumber})` : ''}`
-                        : 'Otomatis — tidak dapat ditentukan, pilih manual'}
-                    </option>
-                  )}
-                  {!form.amendment_level && <option value="">Pilih tingkat…</option>}
-                  {form.amendment_level && !LEVEL_OPTIONS.includes(form.amendment_level) && (
-                    <option value={form.amendment_level}>{form.amendment_level}</option>
-                  )}
-                  {LEVEL_OPTIONS.map((lv) => (
-                    <option key={lv} value={lv}>
-                      {lv}
-                    </option>
-                  ))}
-                </select>
-                {badge('amendment_level')}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="amd-ref"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Nomor Referensi Kontrak Induk <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
-                <input
-                  id="amd-ref"
-                  name="contract_ref"
-                  value={form.contract_ref}
-                  onChange={(e) => setField('contract_ref', e.target.value)}
-                  placeholder="cth. SP-068/PND900000/2024-S0"
-                  required
-                  className="input-field"
-                />
-{badge('contract_ref')}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="amd-date"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Tanggal Kontrak Induk <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
-                <input
-                  id="amd-date"
-                  name="contract_date"
-                  value={form.contract_date}
-                  onChange={(e) => setField('contract_date', e.target.value)}
-                  placeholder="cth. 25 April 2024"
-                  required
-                  className="input-field"
-                />
-{badge('contract_date')}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="amd-sign-date"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Tanggal Amandemen Ditandatangani
-                </label>
-                <input
-                  id="amd-sign-date"
-                  name="tanggal_amendemen"
-                  value={form.tanggal_amendemen}
-                  onChange={(e) => setField('tanggal_amendemen', e.target.value)}
-                  placeholder="cth. 02 Desember 2025 (kosongkan untuk hari ini)"
-                  className="input-field"
-                />
-{badge('tanggal_amendemen')}
-              </div>
-
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="amd-project"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Nama Pekerjaan / Proyek <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
-                <input
-                  id="amd-project"
-                  name="project_name"
-                  value={form.project_name}
-                  onChange={(e) => setField('project_name', e.target.value)}
-                  placeholder="Nama lengkap pekerjaan proyek"
-                  required
-                  className="input-field"
-                />
-{badge('project_name')}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="amd-comp-rep"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Pejabat Perusahaan (Pertamina)
-                </label>
-                <input
-                  id="amd-comp-rep"
-                  name="company_rep_name"
-                  value={form.company_rep_name}
-                  onChange={(e) => setField('company_rep_name', e.target.value)}
-                  placeholder="Nama pejabat berwenang"
-                  className="input-field"
-                />
-{badge('company_rep_name')}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="amd-comp-title"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Jabatan Pejabat Perusahaan
-                </label>
-                <input
-                  id="amd-comp-title"
-                  name="company_rep_title"
-                  value={form.company_rep_title}
-                  onChange={(e) => setField('company_rep_title', e.target.value)}
-                  placeholder="Jabatan"
-                  className="input-field"
-                />
-{badge('company_rep_title')}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="amd-contractor"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Nama Kontraktor <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
-                <input
-                  id="amd-contractor"
-                  name="contractor_name"
-                  value={form.contractor_name}
-                  onChange={(e) => setField('contractor_name', e.target.value)}
-                  placeholder="Nama PT Kontraktor"
-                  required
-                  className="input-field"
-                />
-{badge('contractor_name')}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="amd-contractor-rep"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Pejabat Kontraktor
-                </label>
-                <input
-                  id="amd-contractor-rep"
-                  name="contractor_rep_name"
-                  value={form.contractor_rep_name}
-                  onChange={(e) => setField('contractor_rep_name', e.target.value)}
-                  placeholder="Nama direktur / pejabat kontraktor"
-                  className="input-field"
-                />
-{badge('contractor_rep_name')}
-              </div>
-            </div>
-          </div>
-
-          <hr className="border-slate-100" />
-
-          {/* Section 3: Harga Kontrak (Lampiran C-I) */}
-          <div>
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-700">
-              <DollarSign className="h-4 w-4" />
-              3. Harga Kontrak & Ketentuan Pembayaran (Lampiran C-I)
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="amd-nilai"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Nilai Pekerjaan Baru (Rp) <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
-                <input
-                  id="amd-nilai"
-                  name="nilai_pekerjaan_baru"
-                  type="number"
-                  min="0"
-                  step="100000"
-                  value={form.nilai_pekerjaan_baru}
-                  onChange={(e) => setField('nilai_pekerjaan_baru', e.target.value)}
-                  required
-                  className="input-field"
-                />
-{badge('nilai_pekerjaan_baru')}
-                <p className="mt-1.5 text-xs text-slate-500">
-                  Format:{' '}
-                  <strong className="text-slate-800 dark:text-slate-200">
-                    {formatRupiah(form.nilai_pekerjaan_baru)}
-                  </strong>{' '}
-                  (belum PPN)
-                </p>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="amd-berlaku"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Tanggal Mulai Berlaku Amendemen
-                </label>
-                <input
-                  id="amd-berlaku"
-                  name="tanggal_berlaku_amendemen"
-                  value={form.tanggal_berlaku_amendemen}
-                  onChange={(e) => setField('tanggal_berlaku_amendemen', e.target.value)}
-                  placeholder="cth. 04 September 2025"
-                  className="input-field"
-                />
-{badge('tanggal_berlaku_amendemen')}
-              </div>
-            </div>
-          </div>
-
-          <hr className="border-slate-100" />
-
-          {/* Section 4: Waktu Pelaksanaan (Lampiran D-II) */}
-          <div>
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-700">
-              <Clock className="h-4 w-4" />
-              4. Jangka Waktu & Jadwal Pelaksanaan (Lampiran D-II)
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label htmlFor="amd-mpp" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Masa Penyelesaian Pekerjaan (MPP) Hari <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
-                <input
-                  id="amd-mpp"
-                  name="mpp_hari"
-                  type="number"
-                  value={form.mpp_hari}
-                  onChange={(e) => setField('mpp_hari', e.target.value)}
-                  required
-                  className="input-field"
-                />
-{badge('mpp_hari')}
-              </div>
-              <div>
-                <label htmlFor="amd-mpl" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Masa Penyelesaian Lingkup (MPL) Hari <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
-                <input
-                  id="amd-mpl"
-                  name="mpl_hari"
-                  type="number"
-                  value={form.mpl_hari}
-                  onChange={(e) => setField('mpl_hari', e.target.value)}
-                  required
-                  className="input-field"
-                />
-{badge('mpl_hari')}
-              </div>
-              <div>
-                <label htmlFor="amd-mpa" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  Masa Penyelesaian Adm (MPA) Hari <span className="text-rose-600 dark:text-rose-400">*</span>
-                </label>
-                <input
-                  id="amd-mpa"
-                  name="mpa_hari"
-                  type="number"
-                  value={form.mpa_hari}
-                  onChange={(e) => setField('mpa_hari', e.target.value)}
-                  required
-                  className="input-field"
-                />
-{badge('mpa_hari')}
-              </div>
-            </div>
-
-            {!isTemplate && (
-              <div className="mt-4 rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="amd-mulai" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                      Tanggal Mulai Pekerjaan
-                    </label>
-                    <input
-                      id="amd-mulai"
-                      name="tanggal_mulai_pekerjaan"
-                      value={form.tanggal_mulai_pekerjaan ?? ''}
-                      onChange={(e) => setField('tanggal_mulai_pekerjaan', e.target.value)}
-                      placeholder="cth. 03 Desember 2024"
-                      className="input-field"
-                    />
-{badge('tanggal_mulai_pekerjaan')}
-                  </div>
-                  <div>
-                    <label htmlFor="amd-mpl-awal" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                      MPL Awal (Hari)
-                    </label>
-                    <input
-                      id="amd-mpl-awal"
-                      name="mpl_awal_hari"
-                      type="number"
-                      min="0"
-                      value={form.mpl_awal_hari ?? ''}
-                      onChange={(e) => setField('mpl_awal_hari', e.target.value)}
-                      className="input-field"
-                    />
-{badge('mpl_awal_hari')}
-                  </div>
-                  <div>
-                    <label htmlFor="amd-tambah-hari" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                      Tambahan Hari
-                    </label>
-                    <input
-                      id="amd-tambah-hari"
-                      name="tambahan_hari"
-                      type="number"
-                      min="0"
-                      value={form.tambahan_hari ?? ''}
-                      onChange={(e) => setField('tambahan_hari', e.target.value)}
-                      className="input-field"
-                    />
-{badge('tambahan_hari')}
-                  </div>
-                  <div>
-                    <label htmlFor="amd-mp-hari" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                      Masa Pemeliharaan (Hari)
-                    </label>
-                    <input
-                      id="amd-mp-hari"
-                      name="masa_pemeliharaan_hari"
-                      type="number"
-                      min="0"
-                      value={form.masa_pemeliharaan_hari ?? ''}
-                      onChange={(e) => setField('masa_pemeliharaan_hari', e.target.value)}
-                      className="input-field"
-                    />
-{badge('masa_pemeliharaan_hari')}
-                  </div>
-                  <div>
-                    <label htmlFor="amd-durasi-kontrak" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                      Masa Berlaku Kontrak setelah MPP dan MP (Hari)
-                    </label>
-                    <input
-                      id="amd-durasi-kontrak"
-                      name="durasi_kontrak_hari"
-                      type="number"
-                      min="0"
-                      value={form.durasi_kontrak_hari ?? ''}
-                      onChange={(e) => setField('durasi_kontrak_hari', e.target.value)}
-                      className="input-field"
-                    />
-{badge('durasi_kontrak_hari')}
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={handleHitungWaktu}
-                    disabled={hitungBusy}
-                    className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700"
-                  >
-                    {hitungBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                    Hitung ulang tanggal
-                  </button>
-                  <span className="text-xs text-slate-500">
-                    Mengisi MPL, MPP, tanggal MPL/MPA, tanggal berlaku, dan tanggal akhir kontrak.
+                  {manualOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                  Isi manual tanpa dokumen
+                  <span className="ml-auto text-xs font-normal text-slate-500 dark:text-slate-400">
+                    {manualOpen ? 'sembunyikan' : 'tampilkan semua kolom'}
                   </span>
-                </div>
-                {hitungError && (
-                  <p role="alert" className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">
-                    {hitungError}
-                  </p>
-                )}
+                </button>
+                {manualOpen && <div className="border-t border-slate-100 p-4 dark:border-slate-800 [&>div>hr:first-child]:hidden">{manualForm}</div>}
               </div>
-            )}
-
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="amd-mpl-tgl"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Target Tanggal Selesai MPL
-                </label>
-                <input
-                  id="amd-mpl-tgl"
-                  name="mpl_tanggal"
-                  value={form.mpl_tanggal}
-                  onChange={(e) => setField('mpl_tanggal', e.target.value)}
-                  placeholder="cth. 01 April 2026"
-                  className="input-field"
-                />
-{badge('mpl_tanggal')}
-              </div>
-              <div>
-                <label
-                  htmlFor="amd-mpa-tgl"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Target Tanggal Selesai MPA
-                </label>
-                <input
-                  id="amd-mpa-tgl"
-                  name="mpa_tanggal"
-                  value={form.mpa_tanggal}
-                  onChange={(e) => setField('mpa_tanggal', e.target.value)}
-                  placeholder="cth. 30 Juni 2026"
-                  className="input-field"
-                />
-{badge('mpa_tanggal')}
-              </div>
-              <div>
-                <label
-                  htmlFor="amd-akhir"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Tanggal Akhir Jangka Waktu Kontrak
-                </label>
-                <input
-                  id="amd-akhir"
-                  name="tanggal_akhir_kontrak"
-                  value={form.tanggal_akhir_kontrak}
-                  onChange={(e) => setField('tanggal_akhir_kontrak', e.target.value)}
-                  placeholder="cth. 25 Juni 2027"
-                  className="input-field"
-                />
-{badge('tanggal_akhir_kontrak')}
-              </div>
-              <div>
-                <label
-                  htmlFor="amd-sp3mk-no"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Nomor SP3MK
-                </label>
-                <input
-                  id="amd-sp3mk-no"
-                  name="nomor_sp3mk"
-                  value={form.nomor_sp3mk}
-                  onChange={(e) => setField('nomor_sp3mk', e.target.value)}
-                  placeholder="SP3MK-007/PND900000/2024-S0"
-                  className="input-field"
-                />
-{badge('nomor_sp3mk')}
-              </div>
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="amd-sp3mk-tgl"
-                  className="mb-1.5 block text-sm font-semibold text-slate-700"
-                >
-                  Tanggal SP3MK
-                </label>
-                <input
-                  id="amd-sp3mk-tgl"
-                  name="tanggal_sp3mk"
-                  value={form.tanggal_sp3mk}
-                  onChange={(e) => setField('tanggal_sp3mk', e.target.value)}
-                  placeholder="14 Maret 2024"
-                  className="input-field"
-                />
-{badge('tanggal_sp3mk')}
-              </div>
-            </div>
-          </div>
-
-          <hr className="border-slate-100" />
-
-          {/* Section 5: Dokumen Acuan & Lingkup (Lampiran G-II & B-I) */}
-          <div className="space-y-4">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-blue-700">
-              <Calendar className="h-4 w-4" />
-              5. Dokumen Pengadaan & Negosiasi (Lampiran G-II & B-I)
-            </h2>
-
-            <div>
-              <label
-                htmlFor="amd-lingkup"
-                className="mb-1.5 block text-sm font-semibold text-slate-700"
-              >
-                Klausul Lingkup Pekerjaan Utama
-              </label>
-              <textarea
-                id="amd-lingkup"
-                name="lingkup_pekerjaan"
-                rows={3}
-                value={form.lingkup_pekerjaan}
-                onChange={(e) => setField('lingkup_pekerjaan', e.target.value)}
-                className="input-field"
-              />
-{badge('lingkup_pekerjaan')}
-              <p className="mt-1.5 text-xs text-slate-500">
-                Klausul ruang lingkup pekerjaan utama pada Pokok-Pokok Kontrak / Lampiran B-I.
-              </p>
-            </div>
-
-            <div>
-              <label
-                htmlFor="amd-tambahan"
-                className="mb-1.5 block text-sm font-semibold text-slate-700"
-              >
-                Tambahan / Perubahan Lingkup Pekerjaan (Opsional)
-              </label>
-              <textarea
-                id="amd-tambahan"
-                name="tambahan_pekerjaan"
-                rows={3}
-                value={form.tambahan_pekerjaan}
-                onChange={(e) => setField('tambahan_pekerjaan', e.target.value)}
-                placeholder="Kosongkan jika tidak ada penambahan lingkup pekerjaan"
-                className="input-field"
-              />
-{badge('tambahan_pekerjaan')}
-              <p className="mt-1.5 text-xs text-slate-500">
-                Kosongkan jika tidak ada penambahan ruang lingkup pekerjaan.
-              </p>
-            </div>
-
-            <div>
-              <label
-                htmlFor="amd-dasar"
-                className="mb-1.5 block text-sm font-semibold text-slate-700"
-              >
-                Dasar Dokumen Perubahan (Satu per baris)
-              </label>
-              <textarea
-                id="amd-dasar"
-                name="dasar_dokumen_text"
-                rows={4}
-                value={form.dasar_dokumen_text}
-                onChange={(e) => setField('dasar_dokumen_text', e.target.value)}
-                className="input-field"
-              />
-{badge('dasar_dokumen')}
-              <p className="mt-1.5 text-xs text-slate-500">
-                Daftar surat penawaran kontraktor, notulen war room, risalah rapat pembahasan, dan
-                berita acara klarifikasi/negosiasi.
-              </p>
-            </div>
-          </div>
+            </>
+          )}
 
           <div>
             {tampilkanNilaiWarning && (
@@ -1461,6 +1564,7 @@ export default function AmandemenPage() {
             {!formComplete && (
               <p className="mt-2 text-xs font-medium text-amber-600 dark:text-amber-400">
                 Lengkapi seluruh kolom wajib bertanda * dengan nilai yang valid sebelum menyusun dokumen.
+                {!isTemplate && !autofill && ' Unggah dokumen lalu klik Isi otomatis, atau isi manual di bagian bawah.'}
               </p>
             )}
           </div>
