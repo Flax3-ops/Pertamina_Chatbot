@@ -82,7 +82,8 @@ class BuilderJenisTest(unittest.TestCase):
 
     def test_nilai_memuat_peringatan(self):
         t = _build(jenis_amandemen=["nilai"], nilai_pekerjaan_baru=123456)
-        self.assertIn("DRAF — AMANDEMEN BERNILAI BELUM TERVALIDASI (T-01). JANGAN DIPAKAI UNTUK KONTRAK SUNGGUHAN.", t)
+        self.assertNotIn("BELUM TERVALIDASI", t)  # banner T-01 dihapus (rencana-04)
+        self.assertIn("rincian sesuai Berita Acara Klarifikasi dan Negosiasi terlampir", t)  # tanpa rekap
         self.assertIn("Lampiran C-I", t)
         self.assertNotIn("Lampiran D-I", t)
 
