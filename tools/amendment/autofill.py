@@ -423,9 +423,18 @@ _P_WAKIL = re.compile(r"diwakili\s+oleh\s+(.+?)\s+selaku\s+([^,]+?)\s*,", re.I)
 _P_KEPADA = re.compile(r"Kepada\s*:\s*(.+?)\s+Dari\s*:", re.I)
 _P_PERIHAL = re.compile(r"Perihal\s*:\s*(.{0,400})", re.I)
 _P_NILAI_INDUK = re.compile(r"Nilai\s+PEKERJAAN[^.]{0,150}?sebesar\s+Rp\.?\s*([\d.,]+)", re.I)
-_P_NILAI_BARU = re.compile(r"nilai\s+(?:pekerjaan|kontrak)(?:[^.]|\.(?=\d)){0,120}?menjadi\s+Rp\.?\s*([\d.,]+)", re.I)
+# Angka rupiah dengan noise OCR: pemisah spasi tunggal antar 3 digit, atau titik/koma (boleh diikuti spasi)
+_ANGKA_RUPIAH = (r"(\d{1,3}(?:[ \t ]\d{3})+(?!\d)[.,\-]*"
+                 r"|\d{1,3}(?:[.,]\s?\d{3})+(?!\d)[.,\-\d]*|[\d.,]+)")
+_P_NILAI_BARU = re.compile(r"nilai\s+(?:pekerjaan|kontrak)(?:[^.]|\.(?=\d)){0,120}?menjadi\s+Rp\.?\s*"
+                           + _ANGKA_RUPIAH, re.I)
+# Tabel "NILAI KONTRAK | awal | amendemen sebelumnya | amendemen ini": nilai baru = angka Rp ketiga pada baris itu
+_P_NILAI_TABEL = re.compile(r"NILAI\s+KONTRAK\b(.{0,500})")
+_P_RP_TABEL = re.compile(r"Rp[^\d|]{0,8}(\d[\d.,]*(?: \d{3}[\d.,]*)*)", re.I)
+_P_AMD_KATA = re.compile(r"\bam[ae]ndemen\b", re.I)
 _P_USULAN_VENDOR = re.compile(r"usul|penawaran|permohonan|Total\s+Material", re.I)
-_P_SP3MK_NOMOR = re.compile(r"SP3MK\s*(?:No\.?|Nomor)\s*:?\s*([A-Z0-9][\w./-]*)", re.I)
+# nomor boleh terpecah spasi di sekitar "/" atau "-" (noise OCR/pindah baris): "SP3MK-007 / PND900000 / 2024-S0"
+_P_SP3MK_NOMOR = re.compile(r"SP3MK\s*(?:No\.?|Nomor)\s*:?\s*([A-Z0-9](?:[\w.]|\s?[/-]\s?(?=[A-Z0-9]))*)", re.I)
 _P_SP3MK_TGL = re.compile(rf"(?:SP3MK(?:[^.]|\.(?=\S)){{0,120}}?tanggal|tanggal\s+SP3MK)\s*:?\s*({_TGL})", re.I)
 # "... sejak 14 Maret 2024 TANGGAL SP3MK" (tanggal mendahului labelnya)
 _P_SP3MK_TGL_DEPAN = re.compile(rf"({_TGL})\s+TANGGAL\s+SP3MK", re.I)
@@ -591,8 +600,18 @@ def _kumpulkan(induk: list[dict], dasar: list[dict], jenis: list[str], tingkat: 
             nilai = _uang(m.group(1))
             if nilai:
                 k["nilai_pekerjaan_baru"].append(_kand(nilai, d, no, _potong(t, m.start(), m.end()), perlu_dicek=True))
+        if not k["nilai_pekerjaan_baru"]:
+            for d, no, t, m in _temu(dasar, _P_NILAI_TABEL, *PERAN_NILAI_SAH):
+                if not _P_AMD_KATA.search(t[max(0, m.start() - 300): m.end()]):
+                    continue
+                angka = _P_RP_TABEL.findall(m.group(1))
+                nilai = _uang(angka[2]) if len(angka) >= 3 else None
+                if nilai:
+                    k["nilai_pekerjaan_baru"].append(_kand(nilai, d, no, _potong(t, m.start(), m.end()),
+                                                           perlu_dicek=True, location="tabel nilai kontrak",
+                                                           catatan="Kolom ketiga tabel nilai kontrak; periksa."))
     for d, no, t, m in _temu(semua, _P_SP3MK_NOMOR):
-        k["nomor_sp3mk"].append(_kand(m.group(1).rstrip(".,;"), d, no, _potong(t, m.start(), m.end())))
+        k["nomor_sp3mk"].append(_kand(re.sub(r"\s+", "", m.group(1)).rstrip(".,;"), d, no, _potong(t, m.start(), m.end())))
     for pola in (_P_SP3MK_TGL, _P_SP3MK_TGL_DEPAN):
         for d, no, t, m in _temu(semua, pola):
             k["tanggal_sp3mk"].append(_kand(_tgl(m.group(1)), d, no, _potong(t, m.start(), m.end())))
