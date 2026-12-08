@@ -29,7 +29,10 @@ class AmendmentBuilderTestCase(unittest.TestCase):
 
     def test_build_docx_complete_package(self):
         """Verifikasi dokumen amandemen yang dihasilkan memuat Pokok-Pokok Kontrak dan semua Lampiran."""
-        docx_bytes = build_amendment_docx(self.extracted)
+        # rekap IKN tidak lagi tertulis di kode (rencana-04 T-01): isi rekap sintetis lewat params
+        rekap_sintetis = [{"uraian": f"Pekerjaan uji {i}", "material": 1000000 * i, "jasa": 500000 * i}
+                          for i in range(1, 9)]
+        docx_bytes = build_amendment_docx({**self.extracted, "rekap_harga": rekap_sintetis})
         self.assertTrue(len(docx_bytes) > 20000)
 
         # Parse generated docx

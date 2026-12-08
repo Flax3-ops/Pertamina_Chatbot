@@ -5,6 +5,7 @@ import io
 import re
 from typing import Any, Dict, List, Optional
 from docx import Document
+from tools.amendment import rekap
 from docx.shared import Inches, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
@@ -153,6 +154,109 @@ def _render_pasal_7_9(doc: Document, params: Dict[str, Any], amendment_level: st
     r.font.size = Pt(9.5)
 
 
+def _render_tabel_rekap(doc: Document, rekap_data: Dict[str, Any]):
+    """Tabel rekap Lampiran C-I dari hasil `rekap.hitung_rekap`."""
+    _f = rekap.format_angka
+    # Tabel 4 Kolom: No, Pekerjaan, Material, Jasa
+    table = doc.add_table(rows=0, cols=4)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.autofit = False
+    set_table_borders(table, color="A0A0A0", sz="4")
+
+    col_widths = [Inches(0.6), Inches(2.9), Inches(1.5), Inches(1.5)]
+
+    def _fmt_cell(cell, text: str, bold: bool = False, size_pt: float = 8.5, align=WD_ALIGN_PARAGRAPH.CENTER, color_rgb=(0, 0, 0)):
+        p = cell.paragraphs[0]
+        p.alignment = align
+        p.paragraph_format.space_before = Pt(3)
+        p.paragraph_format.space_after = Pt(3)
+        r = p.add_run(str(text))
+        r.font.name = "Arial"
+        r.font.size = Pt(size_pt)
+        r.bold = bold
+        if color_rgb:
+            r.font.color.rgb = RGBColor(*color_rgb)
+        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
+    # Row 0: Header Atas
+    hdr_row1 = table.add_row()
+    c0_0 = hdr_row1.cells[0]
+    c0_1 = hdr_row1.cells[1]
+    c0_2 = hdr_row1.cells[2]
+    c0_3 = hdr_row1.cells[3]
+    c0_2_merged = c0_2.merge(c0_3)
+
+    set_cell_shading(c0_0, "1F4E79")
+    set_cell_shading(c0_1, "1F4E79")
+    set_cell_shading(c0_2_merged, "0070C0")
+
+    _fmt_cell(c0_0, "No.", bold=True, size_pt=9, color_rgb=(255, 255, 255))
+    _fmt_cell(c0_1, "Pekerjaan", bold=True, size_pt=9, color_rgb=(255, 255, 255))
+    _fmt_cell(c0_2_merged, "Harga Total\nKontrak + Amandemen", bold=True, size_pt=9, color_rgb=(255, 255, 255))
+
+    # Row 1: Header Sub-Kolom
+    hdr_row2 = table.add_row()
+    _fmt_cell(hdr_row2.cells[0], "", bold=False)
+    _fmt_cell(hdr_row2.cells[1], "", bold=False)
+    _fmt_cell(hdr_row2.cells[2], "Material", bold=True, size_pt=8.5, color_rgb=(255, 255, 255))
+    _fmt_cell(hdr_row2.cells[3], "Jasa", bold=True, size_pt=8.5, color_rgb=(255, 255, 255))
+    set_cell_shading(hdr_row2.cells[0], "1F4E79")
+    set_cell_shading(hdr_row2.cells[1], "1F4E79")
+    set_cell_shading(hdr_row2.cells[2], "2E75B6")
+    set_cell_shading(hdr_row2.cells[3], "2E75B6")
+
+    # Vertically merge cell No and Pekerjaan header
+    c0_0.merge(hdr_row2.cells[0])
+    c0_1.merge(hdr_row2.cells[1])
+
+    # Data Rows
+    for no, pek, mat, jas in rekap_data["items"]:
+        row = table.add_row()
+        _fmt_cell(row.cells[0], no, bold=False, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.CENTER)
+        _fmt_cell(row.cells[1], pek, bold=False, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
+        _fmt_cell(row.cells[2], mat, bold=False, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
+        _fmt_cell(row.cells[3], jas, bold=False, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
+
+    # Summary Row 1: SUB TOTAL
+    row_sub = table.add_row()
+    c_sub_label = row_sub.cells[0].merge(row_sub.cells[1])
+    _fmt_cell(c_sub_label, "SUB TOTAL", bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
+    _fmt_cell(row_sub.cells[2], _f(rekap_data["subtotal_material"]), bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
+    _fmt_cell(row_sub.cells[3], _f(rekap_data["subtotal_jasa"]), bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
+
+    # Summary Row 2: MATERIAL DAN JASA
+    row_mj = table.add_row()
+    c_mj_label = row_mj.cells[0].merge(row_mj.cells[1]).merge(row_mj.cells[2])
+    _fmt_cell(c_mj_label, "MATERIAL DAN JASA", bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
+    _fmt_cell(row_mj.cells[3], _f(rekap_data["total_material_jasa"]), bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
+
+    # Summary Row 3: RESIKO & KEUNTUNGAN 8% (IDR)
+    row_risk = table.add_row()
+    c_risk_label = row_risk.cells[0].merge(row_risk.cells[1]).merge(row_risk.cells[2])
+    _fmt_cell(c_risk_label, f"RESIKO & KEUNTUNGAN {rekap_data['persen_risiko']:g}% (IDR)", bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
+    _fmt_cell(row_risk.cells[3], _f(rekap_data["risiko"]), bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
+
+    # Summary Row 4: TOTAL
+    row_tot = table.add_row()
+    c_tot_label = row_tot.cells[0].merge(row_tot.cells[1]).merge(row_tot.cells[2])
+    _fmt_cell(c_tot_label, "TOTAL", bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
+    _fmt_cell(row_tot.cells[3], _f(rekap_data["total_sebelum_bulat"]), bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
+
+    # Summary Row 5: PEMBULATAN
+    row_blt = table.add_row()
+    c_blt_label = row_blt.cells[0].merge(row_blt.cells[1]).merge(row_blt.cells[2])
+    set_cell_shading(c_blt_label, "D9E1F2")
+    set_cell_shading(row_blt.cells[3], "D9E1F2")
+    _fmt_cell(c_blt_label, "PEMBULATAN", bold=True, size_pt=9, align=WD_ALIGN_PARAGRAPH.LEFT)
+    _fmt_cell(row_blt.cells[3], _f(rekap_data["pembulatan"]), bold=True, size_pt=9, align=WD_ALIGN_PARAGRAPH.RIGHT)
+
+    # Apply widths
+    for row in table.rows:
+        for idx, w in enumerate(col_widths):
+            if idx < len(row.cells):
+                row.cells[idx].width = w
+
+
 def _render_lampiran_c_waktu(doc: Document, params: Dict[str, Any], amendment_level: str, label: str, label_d: str):
     doc.add_page_break()
     p_top = doc.add_paragraph()
@@ -239,70 +343,13 @@ def _add_bullet(doc: Document, text: str, indent_inches: float = 0.2, bold: bool
     return p
 
 
-def _get_rekapitulasi_data(total_bulat: float | int, params: Dict[str, Any]) -> Dict[str, Any]:
-    """Menyusun data rekapitulasi harga Lampiran C-I secara matematis dan presisi."""
-    # Jika parameter spesifik diberikan, utamakan itu
-    if "rekapitulasi_harga" in params and params.get("subtotal_material"):
-        return {
-            "items": params["rekapitulasi_harga"],
-            "subtotal_mat": params["subtotal_material"],
-            "subtotal_jasa": params["subtotal_jasa"],
-            "total_mat_jasa": params["total_material_jasa"],
-            "resiko_8pct": params["resiko_keuntungan_8pct"],
-            "total_sebelum_bulat": params["total_sebelum_bulat"],
-            "pembulatan": params.get("pembulatan", f"{total_bulat:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."))
-        }
-
-    # Jika nilai merupakan nominal contoh resmi IKN DPPU (Rp28.642.900.000,-), gunakan nilai riil presisi
-    if abs(float(total_bulat) - 28642900000.0) < 5000:
-        return {
-            "items": [
-                ("I", "PEKERJAAN PERSIAPAN", "-", "4.733.753.360,08"),
-                ("II", "PEKERJAAN SIPIL DAN STRUKTUR", "7.529.878.982,67", "2.813.524.763,30"),
-                ("III", "PEKERJAAN MEKANIKAL DAN PEMIPAAN", "1.124.148.895,99", "551.238.042,58"),
-                ("IV", "PEKERJAAN ELEKTRIKAL", "1.298.823.544,79", "109.479.611,64"),
-                ("V", "PEKERJAAN INSTRUMENT", "24.263.797,45", "727.913,92"),
-                ("VI", "HSE / FIRE FIGHTING", "222.994.381,06", "-"),
-                ("VII", "PEKERJAAN INSPEKSI DAN TESTING", "-", "1.321.149.766,44"),
-                ("VIII", "PEKERJAAN TAMBAH/AMANDEMEN", "5.201.034.192,36", "1.590.149.684,94"),
-            ],
-            "subtotal_mat": "15.401.143.794,32",
-            "subtotal_jasa": "11.120.023.142,90",
-            "total_mat_jasa": "26.521.166.937,22",
-            "resiko_8pct": "2.121.693.354,98",
-            "total_sebelum_bulat": "28.642.860.292,20",
-            "pembulatan": "28.642.900.000,00"
-        }
-
-    # Untuk nilai kontrak lain, kalkulasi proporsional standar Pertamina (8% profit/risk margin)
-    def _fmt(v: float) -> str:
-        parts = f"{v:,.2f}".split(".")
-        return f"{parts[0].replace(',', '.')},{parts[1]}"
-
-    tot = float(total_bulat)
-    mat_jasa = tot / 1.08
-    resiko = tot - mat_jasa
-    mat_share = mat_jasa * 0.5807
-    jasa_share = mat_jasa * 0.4193
-
-    return {
-        "items": [
-            ("I", "PEKERJAAN PERSIAPAN", "-", _fmt(jasa_share * 0.425)),
-            ("II", "PEKERJAAN SIPIL DAN STRUKTUR", _fmt(mat_share * 0.488), _fmt(jasa_share * 0.253)),
-            ("III", "PEKERJAAN MEKANIKAL DAN PEMIPAAN", _fmt(mat_share * 0.073), _fmt(jasa_share * 0.050)),
-            ("IV", "PEKERJAAN ELEKTRIKAL", _fmt(mat_share * 0.084), _fmt(jasa_share * 0.010)),
-            ("V", "PEKERJAAN INSTRUMENT", _fmt(mat_share * 0.002), _fmt(jasa_share * 0.001)),
-            ("VI", "HSE / FIRE FIGHTING", _fmt(mat_share * 0.015), "-"),
-            ("VII", "PEKERJAAN INSPEKSI DAN TESTING", "-", _fmt(jasa_share * 0.118)),
-            ("VIII", "PEKERJAAN TAMBAH/AMANDEMEN", _fmt(mat_share * 0.338), _fmt(jasa_share * 0.143)),
-        ],
-        "subtotal_mat": _fmt(mat_share),
-        "subtotal_jasa": _fmt(jasa_share),
-        "total_mat_jasa": _fmt(mat_jasa),
-        "resiko_8pct": _fmt(resiko),
-        "total_sebelum_bulat": _fmt(tot),
-        "pembulatan": _fmt(tot)
-    }
+def _nilai_baru(params: Dict[str, Any]) -> Any:
+    """Nilai Pekerjaan Baru dari params; kosong/0/tidak valid -> "" (placeholder)."""
+    value = params.get("nilai_pekerjaan_baru")
+    try:
+        return "" if _blank(value) or float(value) <= 0 else value
+    except (TypeError, ValueError):
+        return ""
 
 
 def _render_lampiran_b(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str, label: str = "B-I"):
@@ -465,12 +512,19 @@ def _render_lampiran_c(doc: Document, params: Dict[str, Any], amendment_level: s
     r_intro.font.name = "Arial"
     r_intro.font.size = Pt(9.5)
 
-    nilai_pekerjaan = _pnum(params, "nilai_pekerjaan_baru", 28642900000, "")
+    nilai_pekerjaan = _nilai_baru(params)
     if isinstance(nilai_pekerjaan, str):
         harga_num, harga_words = "[Nilai Pekerjaan]", "([terbilang])"
-        nilai_pekerjaan = 0  # tabel rekapitulasi dirender nol; logika rekap tidak diubah
     else:
         harga_num, harga_words = format_rupiah_lengkap(nilai_pekerjaan)
+
+    persen = params.get("persen_risiko")
+    rekap_data = rekap.hitung_rekap(
+        params.get("rekap_harga") or [],
+        persen_risiko=8.0 if persen is None else persen,
+        pembulatan=params.get("pembulatan_rekap"),
+        nilai_baru=None if isinstance(nilai_pekerjaan, str) else nilai_pekerjaan,
+    )
 
     p_sub = doc.add_paragraph()
     p_sub.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
@@ -478,112 +532,16 @@ def _render_lampiran_c(doc: Document, params: Dict[str, Any], amendment_level: s
     p_sub.paragraph_format.line_spacing = 1.15
     r_sub = p_sub.add_run(
         f"1.1 HARGA KONTRAK dinyatakan dalam mata uang RUPIAH, adalah sebesar {harga_num} {harga_words} "
-        f"belum termasuk Pajak Pertambahan Nilai (PPN), dengan rincian sebagai berikut :"
+        f"belum termasuk Pajak Pertambahan Nilai (PPN), "
+        + ("dengan rincian sebagai berikut :" if rekap_data
+           else "dengan rincian sesuai Berita Acara Klarifikasi dan Negosiasi terlampir.")
     )
     r_sub.font.name = "Arial"
     r_sub.font.size = Pt(9.5)
 
-    rekap_data = _get_rekapitulasi_data(nilai_pekerjaan, params)
-    rekap_items = rekap_data["items"]
 
-    # Tabel 4 Kolom: No, Pekerjaan, Material, Jasa
-    table = doc.add_table(rows=0, cols=4)
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    table.autofit = False
-    set_table_borders(table, color="A0A0A0", sz="4")
-
-    col_widths = [Inches(0.6), Inches(2.9), Inches(1.5), Inches(1.5)]
-
-    def _fmt_cell(cell, text: str, bold: bool = False, size_pt: float = 8.5, align=WD_ALIGN_PARAGRAPH.CENTER, color_rgb=(0, 0, 0)):
-        p = cell.paragraphs[0]
-        p.alignment = align
-        p.paragraph_format.space_before = Pt(3)
-        p.paragraph_format.space_after = Pt(3)
-        r = p.add_run(str(text))
-        r.font.name = "Arial"
-        r.font.size = Pt(size_pt)
-        r.bold = bold
-        if color_rgb:
-            r.font.color.rgb = RGBColor(*color_rgb)
-        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-
-    # Row 0: Header Atas
-    hdr_row1 = table.add_row()
-    c0_0 = hdr_row1.cells[0]
-    c0_1 = hdr_row1.cells[1]
-    c0_2 = hdr_row1.cells[2]
-    c0_3 = hdr_row1.cells[3]
-    c0_2_merged = c0_2.merge(c0_3)
-
-    set_cell_shading(c0_0, "1F4E79")
-    set_cell_shading(c0_1, "1F4E79")
-    set_cell_shading(c0_2_merged, "0070C0")
-
-    _fmt_cell(c0_0, "No.", bold=True, size_pt=9, color_rgb=(255, 255, 255))
-    _fmt_cell(c0_1, "Pekerjaan", bold=True, size_pt=9, color_rgb=(255, 255, 255))
-    _fmt_cell(c0_2_merged, "Harga Total\nKontrak + Amandemen", bold=True, size_pt=9, color_rgb=(255, 255, 255))
-
-    # Row 1: Header Sub-Kolom
-    hdr_row2 = table.add_row()
-    _fmt_cell(hdr_row2.cells[0], "", bold=False)
-    _fmt_cell(hdr_row2.cells[1], "", bold=False)
-    _fmt_cell(hdr_row2.cells[2], "Material", bold=True, size_pt=8.5, color_rgb=(255, 255, 255))
-    _fmt_cell(hdr_row2.cells[3], "Jasa", bold=True, size_pt=8.5, color_rgb=(255, 255, 255))
-    set_cell_shading(hdr_row2.cells[0], "1F4E79")
-    set_cell_shading(hdr_row2.cells[1], "1F4E79")
-    set_cell_shading(hdr_row2.cells[2], "2E75B6")
-    set_cell_shading(hdr_row2.cells[3], "2E75B6")
-
-    # Vertically merge cell No and Pekerjaan header
-    c0_0.merge(hdr_row2.cells[0])
-    c0_1.merge(hdr_row2.cells[1])
-
-    # Data Rows
-    for no, pek, mat, jas in rekap_items:
-        row = table.add_row()
-        _fmt_cell(row.cells[0], no, bold=False, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.CENTER)
-        _fmt_cell(row.cells[1], pek, bold=False, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
-        _fmt_cell(row.cells[2], mat, bold=False, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
-        _fmt_cell(row.cells[3], jas, bold=False, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
-
-    # Summary Row 1: SUB TOTAL
-    row_sub = table.add_row()
-    c_sub_label = row_sub.cells[0].merge(row_sub.cells[1])
-    _fmt_cell(c_sub_label, "SUB TOTAL", bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
-    _fmt_cell(row_sub.cells[2], rekap_data["subtotal_mat"], bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
-    _fmt_cell(row_sub.cells[3], rekap_data["subtotal_jasa"], bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
-
-    # Summary Row 2: MATERIAL DAN JASA
-    row_mj = table.add_row()
-    c_mj_label = row_mj.cells[0].merge(row_mj.cells[1]).merge(row_mj.cells[2])
-    _fmt_cell(c_mj_label, "MATERIAL DAN JASA", bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
-    _fmt_cell(row_mj.cells[3], rekap_data["total_mat_jasa"], bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
-
-    # Summary Row 3: RESIKO & KEUNTUNGAN 8% (IDR)
-    row_risk = table.add_row()
-    c_risk_label = row_risk.cells[0].merge(row_risk.cells[1]).merge(row_risk.cells[2])
-    _fmt_cell(c_risk_label, "RESIKO & KEUNTUNGAN 8% (IDR)", bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
-    _fmt_cell(row_risk.cells[3], rekap_data["resiko_8pct"], bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
-
-    # Summary Row 4: TOTAL
-    row_tot = table.add_row()
-    c_tot_label = row_tot.cells[0].merge(row_tot.cells[1]).merge(row_tot.cells[2])
-    _fmt_cell(c_tot_label, "TOTAL", bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.LEFT)
-    _fmt_cell(row_tot.cells[3], rekap_data["total_sebelum_bulat"], bold=True, size_pt=8.5, align=WD_ALIGN_PARAGRAPH.RIGHT)
-
-    # Summary Row 5: PEMBULATAN
-    row_blt = table.add_row()
-    c_blt_label = row_blt.cells[0].merge(row_blt.cells[1]).merge(row_blt.cells[2])
-    set_cell_shading(c_blt_label, "D9E1F2")
-    set_cell_shading(row_blt.cells[3], "D9E1F2")
-    _fmt_cell(c_blt_label, "PEMBULATAN", bold=True, size_pt=9, align=WD_ALIGN_PARAGRAPH.LEFT)
-    _fmt_cell(row_blt.cells[3], rekap_data["pembulatan"], bold=True, size_pt=9, align=WD_ALIGN_PARAGRAPH.RIGHT)
-
-    # Apply widths
-    for row in table.rows:
-        for idx, w in enumerate(col_widths):
-            if idx < len(row.cells):
-                row.cells[idx].width = w
+    if rekap_data:
+        _render_tabel_rekap(doc, rekap_data)
 
     # Ketentuan Pembayaran di bawah tabel
     p_term_title = doc.add_paragraph()
@@ -853,16 +811,6 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
         frun.font.name = "Arial"
         frun.font.size = Pt(8)
         frun.font.color.rgb = RGBColor(120, 120, 120)
-
-    if "nilai" in jenis:
-        p_warn = doc.add_paragraph()
-        r_warn = p_warn.add_run(
-            "DRAF — AMANDEMEN BERNILAI BELUM TERVALIDASI (T-01). JANGAN DIPAKAI UNTUK KONTRAK SUNGGUHAN."
-        )
-        r_warn.bold = True
-        r_warn.font.name = "Arial"
-        r_warn.font.size = Pt(10)
-        r_warn.font.color.rgb = RGBColor(192, 0, 0)
 
     # 2. Main Title Section
     title_p = doc.add_paragraph()
@@ -1283,7 +1231,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
 
     # IV. Perubahan Nilai Pekerjaan / Harga Kontrak
     if not jenis or "nilai" in jenis:
-        nilai_angka = _pnum(params, "nilai_pekerjaan_baru", 28642900000, "")
+        nilai_angka = _nilai_baru(params)
         if isinstance(nilai_angka, str):
             str_angka, str_terbilang = "[Nilai Pekerjaan]", "([terbilang])"
         else:

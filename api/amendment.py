@@ -22,6 +22,7 @@ from api import jobs
 
 from tools.tender.contract_archive import ContractArchive
 from tools.amendment.archive import AmendmentArchive, build_amendment_filename
+from tools.amendment import rekap
 from tools.amendment.autofill import JENIS_ENUM, PERINGATAN_NILAI, autofill_amandemen
 from tools.amendment.builder import build_amendment_docx, lampiran_untuk
 from tools.amendment.extractor import extract_context_from_contract
@@ -32,6 +33,13 @@ from tools.extract.pages import parse_tanggal_id
 router = APIRouter(prefix="/api/amendment", tags=["amendment"])
 
 OUTPUT_DIR = Path("./output")
+
+
+class BarisRekap(BaseModel):
+    """Satu baris rekap harga Lampiran C (T-01): angka kosong = 0 dan dirender "-"."""
+    uraian: str = ""
+    material: Optional[float] = Field(default=None, ge=0)
+    jasa: Optional[float] = Field(default=None, ge=0)
 
 
 class AmendmentGenerateRequest(BaseModel):
@@ -75,6 +83,10 @@ class AmendmentGenerateRequest(BaseModel):
     masa_pemeliharaan_hari: Optional[int] = Field(default=None, ge=0)
     huruf_awal_dasar: Optional[str] = Field(default=None, pattern=r"^[a-z]$")
     field_status: Optional[Dict[str, Any]] = None
+    # T-01 rekap Lampiran C (brief-04 §2.2)
+    rekap_harga: Optional[List[BarisRekap]] = None
+    persen_risiko: float = Field(default=8.0, ge=0, le=100)
+    pembulatan_rekap: Optional[float] = Field(default=None, ge=0)
 
     @field_validator("jenis_amandemen")
     @classmethod
@@ -100,6 +112,17 @@ KETERANGAN_LAMPIRAN = {
     "D": "Jangka Waktu dan Jadwal Pelaksanaan Pekerjaan",
     "G": "Dokumen Pengadaan dan Berita Acara",
 }
+
+
+def _peringatan_generate(params: Dict[str, Any], bernilai: bool) -> Optional[str]:
+    """Peringatan respons generate: selisih total rekap vs Nilai Pekerjaan Baru (bukan blokir) ditambahkan di
+    belakang `PERINGATAN_NILAI` (dipertahankan karena test lama masih menuntutnya; lihat laporan paket R)."""
+    hasil = rekap.hitung_rekap(params.get("rekap_harga") or [], params.get("persen_risiko", 8.0),
+                               params.get("pembulatan_rekap"), params.get("nilai_pekerjaan_baru"))
+    pesan = [PERINGATAN_NILAI] if bernilai else []
+    if hasil:
+        pesan += hasil["peringatan"]
+    return " ".join(pesan) or None
 
 
 @router.get("/contracts")
@@ -201,7 +224,7 @@ def generate_amendment(payload: AmendmentGenerateRequest):
         return {
             "status": "success",
             "message": message,
-            "peringatan": PERINGATAN_NILAI if "nilai" in payload.jenis_amandemen else None,
+            "peringatan": _peringatan_generate(params, "nilai" in payload.jenis_amandemen),
             "filename": filename,
             "download_url": f"/api/amendment/download/{filename}",
             "amendment_id": amend_id,
