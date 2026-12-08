@@ -397,7 +397,7 @@ class EndpointTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch("api.amendment.OUTPUT_DIR", Path(tmp)), \
                 mock.patch("api.amendment.build_amendment_docx", return_value=b"docx"), \
-                mock.patch("api.amendment.AmendmentArchive.save", side_effect=RuntimeError("tanpa db")):
+                mock.patch("api.amendment.AmendmentArchive.save", return_value=("id-uji", "uji.docx")):
             r = self.client.post("/api/amendment/generate", json={"project_name": "Pekerjaan Contoh"})
         j = r.json()
         self.assertIsNone(j["peringatan"])

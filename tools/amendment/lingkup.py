@@ -171,7 +171,7 @@ def _dari_dokumen_boq(d: dict, tabel: dict):
                     continue
                 sudah.add(kunci)
                 if not items:
-                    items.append({"title": f"I. {_BAGIAN_BAWAAN}", "sub_items": []})
+                    items.append({"title": _BAGIAN_BAWAAN, "sub_items": []})
                 terakhir = {"title": teks, "bullets": []}
                 items[-1]["sub_items"].append(terakhir)
             butir += 1
@@ -185,6 +185,62 @@ def _dari_dokumen_boq(d: dict, tabel: dict):
     return (items, halaman) if items else None
 
 
+_ROMAWI_NILAI = (("M", 1000), ("CM", 900), ("D", 500), ("CD", 400), ("C", 100), ("XC", 90), ("L", 50), ("XL", 40),
+                 ("X", 10), ("IX", 9), ("V", 5), ("IV", 4), ("I", 1))
+_P_AWAL_ROMAWI = re.compile(r"^\s*([IVXLC]{1,7})\s*[.)]\s*(.*)$")
+
+
+def _ke_romawi(n: int) -> str:
+    hasil = ""
+    for lambang, nilai in _ROMAWI_NILAI:
+        while n >= nilai:
+            hasil += lambang
+            n -= nilai
+    return hasil
+
+
+def _dari_romawi(r: str) -> int:
+    total, sebelum = 0, 0
+    nilai = dict(_ROMAWI_NILAI)
+    for ch in reversed(r):
+        n = nilai.get(ch, 0)
+        total += -n if n < sebelum else n
+        sebelum = max(sebelum, n)
+    return total
+
+
+def rapikan_seksi(items: list[dict]) -> list[dict]:
+    """Gabungkan seksi berjudul sama (mis. 'Pekerjaan Tambah' ganda) dan pastikan nomor romawi tidak berulang.
+    Nomor dari dokumen sumber dipakai; seksi tanpa nomor atau bernomor ganda memperoleh nomor kosong terkecil."""
+    gabung: list[dict] = []
+    kunci_ada: dict[str, dict] = {}
+    for it in items or []:
+        m = _P_AWAL_ROMAWI.match(it.get("title", ""))
+        nomor, judul = (m.group(1), m.group(2)) if m else (None, _rapat(it.get("title", "")))
+        kunci = re.sub(r"\W+", " ", judul).casefold().strip()
+        if kunci in kunci_ada:
+            kunci_ada[kunci]["sub_items"].extend(it.get("sub_items", []))
+            continue
+        baru = {"title": judul, "sub_items": list(it.get("sub_items", [])), "nomor": nomor}
+        kunci_ada[kunci] = baru
+        gabung.append(baru)
+    dipakai: set[int] = set()
+    for it in gabung:
+        n = _dari_romawi(it["nomor"]) if it["nomor"] else 0
+        if n and n not in dipakai:
+            dipakai.add(n)
+            it["_n"] = n
+    for it in gabung:
+        if "_n" not in it:
+            n = 1
+            while n in dipakai:
+                n += 1
+            dipakai.add(n)
+            it["_n"] = n
+    return [{"title": f"{_ke_romawi(it['_n'])}. {it['title']}".strip(), "sub_items": it["sub_items"]}
+            for it in gabung]
+
+
 def _dari_dokumen(d: dict):
     """(items, [halaman]) dari satu dokumen, atau None."""
     if d.get("skip_reason"):
@@ -195,9 +251,11 @@ def _dari_dokumen(d: dict):
         if m:
             tabel.setdefault(int(m.group(1)), []).extend(rows)
     hasil = _dari_dokumen_marker(d, tabel)
-    if hasil and any(it["sub_items"] for it in hasil[0]):
-        return hasil
-    return _dari_dokumen_boq(d, tabel)
+    if not (hasil and any(it["sub_items"] for it in hasil[0])):
+        hasil = _dari_dokumen_boq(d, tabel)
+    if hasil:
+        hasil = (rapikan_seksi(hasil[0]), hasil[1])
+    return hasil
 
 
 def _dari_dokumen_marker(d: dict, tabel: dict):
