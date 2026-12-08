@@ -28,6 +28,11 @@ def normalisasi(teks: str) -> str:
     return re.sub(r"\s+", " ", t.casefold()).strip()
 
 
+def _kunci_longgar(teks: str) -> str:
+    """Hanya huruf dan angka (tanpa spasi/tanda baca): kutipan tetap harus berupa salinan teks dokumen."""
+    return re.sub(r"[\W_]+", "", normalisasi(teks))
+
+
 def cari_kutipan(kutipan: str, dokumen: list[dict], filename: str, halaman: int | None) -> dict | None:
     """{"filename", "halaman"} (halaman terkoreksi) atau None. Kontrak §4.2 butir 1-2."""
     q = normalisasi(kutipan)
@@ -41,6 +46,12 @@ def cari_kutipan(kutipan: str, dokumen: list[dict], filename: str, halaman: int 
     for h in urut:
         if q in normalisasi(h.get("teks", "")):
             return {"filename": filename, "halaman": h.get("no")}
+    # Cadangan: beda tanda baca ("PT." vs "PT"), tanda kutip rusak (U+FFFD), atau pemisah baris/spasi.
+    ql = _kunci_longgar(kutipan)
+    if len(ql) >= KUTIPAN_MIN:
+        for h in urut:
+            if ql in _kunci_longgar(h.get("teks", "")):
+                return {"filename": filename, "halaman": h.get("no")}
     return None
 
 

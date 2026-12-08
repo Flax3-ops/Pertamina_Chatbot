@@ -27,11 +27,12 @@ if str(ROOT) not in sys.path:
 
 from tools.extract import skor  # noqa: E402
 
-KASUS_SEMUA = ("tender-banjarmasin", "amandemen-palangkaraya")
+KASUS_SEMUA = ("tender-banjarmasin", "amandemen-palangkaraya", "amandemen-ikn-ii")
 # Target kontrak §12: (persen ada_sumber tanpa LLM, dengan LLM), batas waktu proses detik (tanpa LLM).
 TARGET = {
     "tender-banjarmasin": {"tanpa_llm": 80.0, "llm": 85.0, "detik": 120},
     "amandemen-palangkaraya": {"tanpa_llm": 85.0, "llm": 85.0, "detik": 30},
+    "amandemen-ikn-ii": {"tanpa_llm": 85.0, "llm": 85.0, "detik": 30},
 }
 KODE_DATA_TIDAK_ADA = 2
 
@@ -50,7 +51,8 @@ def jalankan_amandemen(masukan: dict, pakai_llm: bool) -> dict:
     return autofill_amandemen(None, masukan["kontrak_file"], masukan["dasar_files"], pakai_llm=pakai_llm)
 
 
-PELARI = {"tender-banjarmasin": "jalankan_tender", "amandemen-palangkaraya": "jalankan_amandemen"}
+PELARI = {"tender-banjarmasin": "jalankan_tender", "amandemen-palangkaraya": "jalankan_amandemen",
+         "amandemen-ikn-ii": "jalankan_amandemen"}
 
 
 def _berkas_masukan(kasus: str, masukan: dict) -> List[tuple]:

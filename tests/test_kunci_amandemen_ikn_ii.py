@@ -1,8 +1,8 @@
 """Kunci jawaban kasus B: Amendemen II, waktu + nilai + lingkup (QA amandemen 8 Des 2026, bug 1-3).
 
 Masukan: kontrak induk scan penuh + Nota Dinas + salinan amendemen sebelumnya + surat vendor. Kunci dan dokumen ada
-di luar repo (PERTAMINA_SAMPLE_DIR); di-skip bila tidak ada. Tanpa jaringan/LLM. Field yang butuh OCR kontrak induk
-(MPA, MPP, tanggal, durasi) belum bisa diekstrak dan tidak diuji di sini.
+di luar repo (PERTAMINA_SAMPLE_DIR); di-skip bila tidak ada. Tanpa jaringan/LLM. Field waktu diturunkan dari tanggal SP3MK dan
+Amendemen I berteks (tanpa OCR kontrak induk).
 """
 from __future__ import annotations
 
@@ -56,6 +56,20 @@ class KunciAmandemenIknIiTest(unittest.TestCase):
         s = skor.skor_akurasi(self._autofill()["field_status"], skor.muat_kunci(KASUS))
         for key in FIELD_DIUJI:
             self.assertTrue(s["detail"][key]["benar"], key)
+
+    def test_akurasi_tanpa_llm_minimal_85_persen(self):
+        s = skor.skor_akurasi(self._autofill()["field_status"], skor.muat_kunci(KASUS))
+        self.assertGreaterEqual(s["ada_sumber"]["persen"], 85.0, s["salah"])
+        self.assertEqual(s["ada_sumber"]["benar"], 15, s["salah"])  # tercapai: semua field pasti dari teks
+
+    def test_field_waktu_dan_kontraktor_tanpa_llm(self):
+        fs = self._autofill()["field_status"]
+        self.assertEqual(fs["tanggal_mulai_pekerjaan"]["value"], "14 Maret 2024")
+        self.assertTrue(fs["tanggal_mulai_pekerjaan"]["perlu_dicek"])  # diturunkan dari tanggal SP3MK
+        self.assertEqual(fs["contractor_name"]["value"], "PT PGAS Solution")
+        for key in ("mpa_hari", "mpp_hari", "masa_pemeliharaan_hari", "durasi_kontrak_hari", "mpl_tanggal",
+                    "mpa_tanggal", "tanggal_berlaku_amendemen", "tanggal_akhir_kontrak"):
+            self.assertNotEqual(fs[key]["status"], "tidak ditemukan", key)
 
     def test_halaman_scan_ditandai_tanpa_crash(self):
         hasil = self._autofill()

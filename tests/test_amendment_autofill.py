@@ -453,5 +453,106 @@ class PerbaikanQaAmandemenTest(unittest.TestCase):
             self.assertIs(submit.call_args.kwargs["use_llm"], harap, data)
 
 
+AMD_I_TEKS = (
+    "AMENDEMEN I KONTRAK PEKERJAAN CONTOH ANTARA PT Pertamina Contoh DENGAN PT Contoh Abadi Sejahtera\n"
+    "I. PT Pertamina Contoh, berkedudukan di Jakarta, dalam hal ini diwakili oleh Andi Contoh selaku Manajer, "
+    "untuk selanjutnya disebut PERTAMINA, dan\n"
+    "II. PT. Contoh Abadi Sejahtera, suatu perusahaan, berkedudukan di Bandung, dalam hal ini diwakili oleh "
+    "Rina Contoh selaku Direktur, untuk selanjutnya disebut KONTRAKTOR.\n"
+    "II. Mengubah butir 4 sebagai berikut: 4. KONTRAK ini mulai berlaku pada tanggal 14 Maret 2030 TANGGAL SP3MK "
+    "No.SP3MK-007/PXX/2030-S0 dan akan tetap berlaku sampai dengan 6 (enam) BULAN setelah berakhirnya MASA "
+    "PENYELESAIAN PEKERJAAN (MPP) sebagaimana diuraikan dalam Lampiran D-I AMENDEMEN.\n"
+    "IV. AMENDEMEN ini berlaku sejak 20 Agustus 2031.\n"
+    "3. MASA PENYELESAIAN PEKERJAAN (MPP) adalah selama 400 (empat ratus) HARI KALENDER dengan rincian:\n"
+    "a. Masa Penyelesaian Lingkup (MPL) adalah selama 340 (tiga ratus empat puluh) HARI KALENDER sejak TANGGAL "
+    "DIMULAINYA PEKERJAAN.\n"
+    "b. Masa Penyelesaian Administrasi (MPA) adalah selama 60 (enam puluh) HARI KALENDER setelah MPL.\n"
+    "6. Tanggal berakhirnya JANGKA WAKTU KONTRAK adalah 120 (seratus dua puluh) HARI KALENDER setelah "
+    "berakhirnya MASA PENYELESAIAN PEKERJAAN (MPP) dan MASA PEMELIHARAAN (MP).")
+ND_TABEL_II = ("1 Masa Penyelesaian Lingkup (MPL) 300 Hari Kalender 340 Hari Kalender Penambahan MPL sebanyak "
+               "20 Hari Kalender menjadi 360 Hari Kalender")
+
+def jalankan_scan(amd_teks=AMD_I_TEKS, extra=None):
+    nd = nd_teks(tabel=ND_TABEL_II).replace("Kontrak Awal Kesepakatan Amendemen",
+                                            "Kontrak Awal Amendemen I Kesepakatan Amendemen II")
+    dasar = [("Nota_Dinas_contoh.pdf", pdf_bytes([nd])), ("Amendemen_I_contoh.pdf", pdf_bytes([amd_teks]))]
+    dasar += extra or []
+    return jalankan(induk=("kontrak-induk.pdf", pdf_bytes([None])), dasar=dasar)["field_status"]
+
+
+class PerbaikanQa2Test(unittest.TestCase):
+    """Kekurangan QA ulang 8 Des 2026: tanggal mulai dari SP3MK, hari tanpa LLM, kontraktor, tanggal berlaku."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fs = jalankan_scan()
+
+    def test_tanggal_sp3mk_dan_mulai_dari_sp3mk_perlu_dicek(self):
+        fs = self.fs
+        self.assertEqual(fs["tanggal_sp3mk"]["value"], "14 Maret 2030")
+        self.assertEqual(fs["tanggal_sp3mk"]["status"], STATUS_DITEMUKAN)
+        self.assertEqual(fs["tanggal_mulai_pekerjaan"]["value"], "14 Maret 2030")
+        self.assertTrue(fs["tanggal_mulai_pekerjaan"]["perlu_dicek"])
+
+    def test_tanggal_dihitung_dari_mulai_sp3mk(self):
+        fs = self.fs  # mulai 14 Mar 2030, MPL 340 + 20 = 360, MPA 60, MP 180, durasi 120
+        h = hitung_waktu(date(2030, 3, 14), 340, 20, 60, 180, 120)
+        for key in ("mpl_tanggal", "mpa_tanggal", "tanggal_berlaku_amendemen", "tanggal_akhir_kontrak", "mpp_hari"):
+            self.assertEqual(fs[key]["value"], h[key], key)
+            self.assertEqual(fs[key]["status"], STATUS_DIHITUNG, key)
+
+    def test_hari_dari_teks_tanpa_llm(self):
+        fs = self.fs
+        self.assertEqual(fs["mpa_hari"]["value"], 60)
+        self.assertTrue(fs["mpa_hari"]["perlu_dicek"])
+        self.assertEqual(fs["durasi_kontrak_hari"]["value"], 120)
+        self.assertEqual(fs["masa_pemeliharaan_hari"]["value"], 180)  # 6 bulan x 30
+        self.assertEqual(fs["masa_pemeliharaan_hari"]["status"], STATUS_DIHITUNG)
+        self.assertEqual(fs["mpp_hari"]["value"], 420)  # MPL 360 + MPA 60, bukan MPP amendemen sebelumnya (400)
+
+    def test_mpa_dari_selisih_mpp_dan_mpl(self):
+        teks = AMD_I_TEKS.replace("b. Masa Penyelesaian Administrasi (MPA) adalah selama 60 (enam puluh) HARI "
+                                  "KALENDER setelah MPL.", "")
+        teks = teks.replace("sejak TANGGAL DIMULAINYA PEKERJAAN.", "(MPL) adalah selama 340 HARI KALENDER.")
+        fs = jalankan_scan(teks)
+        self.assertEqual(fs["mpa_hari"]["value"], 60)
+        self.assertEqual(fs["mpa_hari"]["status"], STATUS_DIHITUNG)
+
+    def test_kontraktor_dari_amendemen_sebelumnya_walau_pt_bertitik(self):
+        fs = self.fs
+        self.assertEqual(fs["contractor_name"]["value"], "PT. Contoh Abadi Sejahtera")
+        self.assertTrue(fs["contractor_name"]["perlu_dicek"])
+        self.assertEqual(fs["contractor_rep_name"]["status"], STATUS_KOSONG)
+
+    def test_kontraktor_dari_kalimat_disebut_kontraktor(self):
+        teks = ("Para pihak. PT Pertamina Contoh, berkedudukan di Jakarta, untuk selanjutnya disebut PERTAMINA. "
+                "PT Contoh Baru Mandiri, berkedudukan di Surabaya, untuk selanjutnya disebut “KONTRAKTOR”.")
+        fs = jalankan(induk=("kontrak-induk.pdf", pdf_bytes([None])),
+                      dasar=[("Surat_kontraktor.pdf", pdf_bytes([teks]))])["field_status"]
+        self.assertEqual(fs["contractor_name"]["value"], "PT Contoh Baru Mandiri")
+
+    def test_tanggal_berlaku_amendemen_tidak_dari_amendemen_sebelumnya(self):
+        self.assertNotEqual(self.fs["tanggal_berlaku_amendemen"]["value"], "20 Agustus 2031")
+        nd = nd_teks() + " Amendemen II ini berlaku sejak tanggal 5 Mei 2031."
+        fs = jalankan(induk=("kontrak-induk.pdf", pdf_bytes([None])),
+                      dasar=[("Nota_Dinas_contoh.pdf", pdf_bytes([nd]))])["field_status"]
+        self.assertEqual(fs["tanggal_berlaku_amendemen"]["value"], "05 Mei 2031")
+        self.assertEqual(fs["tanggal_berlaku_amendemen"]["status"], STATUS_DITEMUKAN)
+
+    def test_tanggal_mulai_dari_label_dimulainya_pekerjaan(self):
+        nd = nd_teks() + " TANGGAL DIMULAINYA PEKERJAAN : 2 Februari 2031."
+        fs = jalankan(induk=("kontrak-induk.pdf", pdf_bytes([None])),
+                      dasar=[("Nota_Dinas_contoh.pdf", pdf_bytes([nd]))])["field_status"]
+        self.assertEqual(fs["tanggal_mulai_pekerjaan"]["value"], "02 Februari 2031")
+        self.assertEqual(fs["tanggal_mulai_pekerjaan"]["status"], STATUS_DITEMUKAN)
+
+    def test_kutipan_longgar_tanda_baca_tapi_karangan_ditolak(self):
+        from tools.extract import verify
+        d = dok("a.pdf", ["II. PT. Contoh Abadi Sejahtera, �KONTRAKTOR� berkedudukan di Bandung"], "lain")
+        ok = verify.cari_kutipan("PT Contoh Abadi Sejahtera, \"KONTRAKTOR\" berkedudukan", [d], "a.pdf", 1)
+        self.assertEqual(ok["halaman"], 1)
+        self.assertIsNone(verify.cari_kutipan("PT Contoh Karangan Sejahtera berkedudukan", [d], "a.pdf", 1))
+
+
 if __name__ == "__main__":
     unittest.main()

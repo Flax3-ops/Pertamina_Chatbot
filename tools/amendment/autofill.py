@@ -424,7 +424,15 @@ _P_PERIHAL = re.compile(r"Perihal\s*:\s*(.{0,400})", re.I)
 _P_NILAI_INDUK = re.compile(r"Nilai\s+PEKERJAAN[^.]{0,150}?sebesar\s+Rp\.?\s*([\d.,]+)", re.I)
 _P_NILAI_BARU = re.compile(r"nilai\s+(?:pekerjaan|kontrak)(?:[^.]|\.(?=\d)){0,120}?menjadi\s+Rp\.?\s*([\d.,]+)", re.I)
 _P_SP3MK_NOMOR = re.compile(r"SP3MK\s*(?:No\.?|Nomor)\s*:?\s*([A-Z0-9][\w./-]*)", re.I)
-_P_SP3MK_TGL = re.compile(rf"(?:SP3MK[^.]{{0,120}}?tanggal|tanggal\s+SP3MK)\s*:?\s*({_TGL})", re.I)
+_P_SP3MK_TGL = re.compile(rf"(?:SP3MK(?:[^.]|\.(?=\S)){{0,120}}?tanggal|tanggal\s+SP3MK)\s*:?\s*({_TGL})", re.I)
+# "... sejak 14 Maret 2024 TANGGAL SP3MK" (tanggal mendahului labelnya)
+_P_SP3MK_TGL_DEPAN = re.compile(rf"({_TGL})\s+TANGGAL\s+SP3MK", re.I)
+# "TANGGAL DIMULAINYA PEKERJAAN : 14 Maret 2024" atau "14 Maret 2024 TANGGAL DIMULAINYA PEKERJAAN"
+_P_MULAI_TEKS = re.compile(rf"TANGGAL\s+DIMULAINYA\s+PEKERJAAN\s*(?:adalah|:|yaitu)?\s*(?:pada\s+tanggal\s+|tanggal\s+)?"
+                           rf"({_TGL})|({_TGL})\s+TANGGAL\s+DIMULAINYA\s+PEKERJAAN", re.I)
+# Amendemen ini berlaku sejak <tanggal> (bukan untuk salinan amendemen sebelumnya: itu tanggalnya sendiri)
+_P_BERLAKU_AMD = re.compile(rf"(?:amend?emen|amandemen)\s+(?:ini\s+)?(?:\w+\s+){{0,3}}?(?:berlaku|efektif)\s+"
+                            rf"(?:sejak|mulai|terhitung)\s+(?:tanggal\s+)?({_TGL})", re.I)
 _HARI = r"\s*(?:\([^)]*\)\s*)?Hari"
 _P_MPL_AWAL_DASAR = re.compile(rf"\(MPL\)\s+(\d+){_HARI}", re.I)
 _P_KOLOM_TENGAH = re.compile(r"Kontrak\s+Awal\s+((?:Amend?emen|Amandemen|Addendum)\s+(?:[IVXL]{1,6}|\d{1,2}))\b"
@@ -435,6 +443,14 @@ _P_TAMBAHAN = re.compile(rf"(?:Penambahan|Perpanjangan)[^.]{{0,200}}?sebanyak\s+
 _P_MPL_MENJADI = re.compile(rf"\(MPL\)[^.]{{0,250}}?menjadi\s+(\d+){_HARI}", re.I)
 _P_MPA_DASAR = re.compile(rf"\(MPA\)[^.]{{0,250}}?menjadi\s+(\d+){_HARI}", re.I)
 _P_MPA_INDUK = re.compile(r"\(MPA\)\s+adalah\s+selama\s+(\d+)", re.I)
+_P_MPP_ADALAH = re.compile(r"\(MPP\)\s+adalah\s+selama\s+(\d+)", re.I)
+_P_MPL_ADALAH = re.compile(r"\(MPL\)\s+adalah\s+selama\s+(\d+)", re.I)
+_P_MPP_MENJADI = re.compile(rf"\(MPP\)[^.]{{0,250}}?menjadi\s+(\d+){_HARI}", re.I)
+# "... BERLAKU sampai dengan 6 (enam) BULAN setelah berakhirnya MPP": masa setelah MPP = masa pemeliharaan
+_P_MP_BULAN = re.compile(r"(\d+)\s*(?:\([^)]*\)\s*)?BULAN\s+setelah\s+berakhirnya\s+MASA\s+PENYELESAIAN\s+PEKERJAAN",
+                         re.I)
+_P_KONTRAKTOR_LABEL = re.compile(r"((?:PT|CV|Koperasi|Konsorsium|UD|Firma|Perum|Yayasan)\.?\s+[^,;()]{2,80}?)\s*,"
+                                 r"(?:(?!disebut)[^.]){0,300}?disebut\s+\W{0,3}\s*KONTRAKTOR", re.I)
 _P_MP = re.compile(r"MASA\s+PEMELIHARAAN\s*\(MP\)\s*adalah\s+selama\s+(\d+)\s*(?:\([^)]*\)\s*)?(HARI|BULAN)", re.I)
 _P_DURASI = re.compile(r"(\d+)\s*\([^)]*\)\s*HARI\s+KALENDER\s+setelah\s+berakhirnya\s+MASA\s+PENYELESAIAN", re.I)
 _P_TAMBAHAN_KERJA = re.compile(r"(?:tambahan pekerjaan|penambahan pekerjaan)\s*(?:berupa|yaitu|:)\s*([^.;]{10,300})",
@@ -500,8 +516,22 @@ def _kumpulkan(induk: list[dict], dasar: list[dict], jenis: list[str], tingkat: 
                     k["contract_date"].append(_kand(_tgl(tgl.group(1)), d, no, b["teks"][:300],
                                                     location="butir kontrak pada Nota Dinas"))
 
-    # --- kontraktor (pihak II kontrak induk)
+    # --- kontraktor (pihak II kontrak induk; cadangan: salinan amendemen sebelumnya atau label KONTRAKTOR)
     p2 = _pihak2(induk)
+    if not p2:
+        h2 = _pertama(dasar, _P_PIHAK2, "amandemen_sebelumnya")
+        if h2:
+            d, no, t, m = h2
+            k["contractor_name"].append(_kand(m.group(1).strip(), d, no, _potong(t, m.start(), m.end(), 0)[:200],
+                                              perlu_dicek=True, location="pihak II amendemen sebelumnya",
+                                              catatan="Dari salinan amendemen sebelumnya; periksa nama kontraktor."))
+        else:
+            hl = _pertama(semua, _P_KONTRAKTOR_LABEL)
+            if hl:
+                d, no, t, m = hl
+                k["contractor_name"].append(_kand(m.group(1).strip(), d, no, _potong(t, m.start(), m.end(), 0)[:300],
+                                                  perlu_dicek=True, location="pihak yang disebut KONTRAKTOR",
+                                                  catatan="Dari kalimat 'disebut KONTRAKTOR'; periksa nama."))
     if p2:
         d, no, t, m = p2
         k["contractor_name"].append(_kand(m.group(1).strip(), d, no, _potong(t, m.start(), m.end(), 0)[:200],
@@ -558,8 +588,15 @@ def _kumpulkan(induk: list[dict], dasar: list[dict], jenis: list[str], tingkat: 
                 k["nilai_pekerjaan_baru"].append(_kand(nilai, d, no, _potong(t, m.start(), m.end())))
     for d, no, t, m in _temu(semua, _P_SP3MK_NOMOR):
         k["nomor_sp3mk"].append(_kand(m.group(1).rstrip(".,;"), d, no, _potong(t, m.start(), m.end())))
-    for d, no, t, m in _temu(semua, _P_SP3MK_TGL):
-        k["tanggal_sp3mk"].append(_kand(_tgl(m.group(1)), d, no, _potong(t, m.start(), m.end())))
+    for pola in (_P_SP3MK_TGL, _P_SP3MK_TGL_DEPAN):
+        for d, no, t, m in _temu(semua, pola):
+            k["tanggal_sp3mk"].append(_kand(_tgl(m.group(1)), d, no, _potong(t, m.start(), m.end())))
+    for d, no, t, m in _temu(semua, _P_MULAI_TEKS):
+        k["tanggal_mulai_pekerjaan"].append(_kand(_tgl(m.group(1) or m.group(2)), d, no,
+                                                  _potong(t, m.start(), m.end()), location="tanggal dimulainya pekerjaan"))
+    for d, no, t, m in _temu([x for x in dasar if x.get("peran") != "amandemen_sebelumnya"], _P_BERLAKU_AMD):
+        k["tanggal_berlaku_amendemen"].append(_kand(_tgl(m.group(1)), d, no, _potong(t, m.start(), m.end()),
+                                                    location="pernyataan berlaku amendemen"))
 
     # --- hari
     for d, no, t, m in _temu(dasar, _P_MPL_AWAL_DASAR):
@@ -590,6 +627,29 @@ def _kumpulkan(induk: list[dict], dasar: list[dict], jenis: list[str], tingkat: 
         k["mpa_hari"].append(_kand(_int(m.group(1)), d, no, _potong(t, m.start(), m.end()),
                                    location="tabel perubahan"))
         break
+    if not k["mpa_hari"]:  # salinan amendemen sebelumnya memuat kondisi terakhir (bisa berubah: periksa)
+        for d, no, t, m in _temu(dasar, _P_MPA_INDUK, "amandemen_sebelumnya"):
+            k["mpa_hari"].append(_kand(_int(m.group(1)), d, no, _potong(t, m.start(), m.end()), perlu_dicek=True,
+                                       location="amendemen sebelumnya",
+                                       catatan="Dari amendemen sebelumnya; periksa apakah berubah."))
+            break
+    if not k["mpa_hari"]:  # MPA = MPP - MPL bila amendemen sebelumnya memuat keduanya
+        for d in dasar:
+            if d.get("peran") != "amandemen_sebelumnya":
+                continue
+            for no, t in _halaman(d):
+                mp_, ml_ = _P_MPP_ADALAH.search(t), _P_MPL_ADALAH.search(t)
+                if mp_ and ml_ and _int(mp_.group(1)) > _int(ml_.group(1)):
+                    k["mpa_hari"].append(_kand(_int(mp_.group(1)) - _int(ml_.group(1)), d, no,
+                                               _potong(t, mp_.start(), mp_.end()), metode="dihitung", perlu_dicek=True,
+                                               location="amendemen sebelumnya",
+                                               catatan=f"MPP {mp_.group(1)} - MPL {ml_.group(1)} (amendemen sebelumnya)"))
+                    break
+            if k["mpa_hari"]:
+                break
+    for d, no, t, m in _temu(dasar, _P_MPP_MENJADI):
+        k["mpp_hari"].append(_kand(_int(m.group(1)), d, no, _potong(t, m.start(), m.end()), location="tabel perubahan"))
+        break
     if not k["mpa_hari"]:
         for d, no, t, m in _temu(induk, _P_MPA_INDUK, "kontrak_induk"):
             k["mpa_hari"].append(_kand(_int(m.group(1)), d, no, _potong(t, m.start(), m.end()),
@@ -602,9 +662,17 @@ def _kumpulkan(induk: list[dict], dasar: list[dict], jenis: list[str], tingkat: 
             n * 30 if bulan else n, d, no, _potong(t, m.start(), m.end()), location="Lampiran D kontrak induk",
             metode="regex", catatan=f"{n} bulan x 30 hari" if bulan else ""))
         break
-    for d, no, t, m in _temu(induk, _P_DURASI, "kontrak_induk"):
+    if not k["masa_pemeliharaan_hari"]:
+        for d, no, t, m in _temu(induk + [x for x in dasar if x.get("peran") == "amandemen_sebelumnya"], _P_MP_BULAN):
+            n = _int(m.group(1))
+            k["masa_pemeliharaan_hari"].append(_kand(
+                n * 30, d, no, _potong(t, m.start(), m.end()), metode="dihitung", perlu_dicek=True,
+                location="masa berlaku setelah MPP", catatan=f"{n} bulan x 30 hari; masa setelah MPP diasumsikan MP."))
+            break
+    for d, no, t, m in _temu(induk + [x for x in dasar if x.get("peran") == "amandemen_sebelumnya"], _P_DURASI):
         k["durasi_kontrak_hari"].append(_kand(_int(m.group(1)), d, no, _potong(t, m.start(), m.end()),
-                                              location="jangka waktu kontrak induk"))
+                                              location="jangka waktu kontrak"))
+        break
 
     # --- dasar dokumen dan huruf
     ref = k["contract_ref"][0]["value"] if k["contract_ref"] else None
