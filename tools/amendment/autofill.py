@@ -714,6 +714,9 @@ def _isu_dokumen(dokumen: list[dict]) -> list[str]:
         for a, b in _rentang([n for n in d.get("halaman_scan") or [] if n]):
             rentang = f"halaman {a}" if a == b else f"halaman {a}–{b}"
             isu.append(f"{d['filename']} {rentang} berupa scan; perlu dibaca manual.")
+        for a, b in _rentang([n for n in d.get("halaman_ocr") or [] if n]):
+            rentang = f"halaman {a}" if a == b else f"halaman {a}–{b}"
+            isu.append(f"{d['filename']} {rentang} dibaca dengan OCR; mohon dicek.")
     return isu
 
 
@@ -791,6 +794,7 @@ def autofill_amandemen(kontrak_record: dict | None, kontrak_file: tuple[str, byt
         "dokumen": [{"filename": d["filename"], "peran": d["peran"],
                      "halaman": len(d["halaman"]),
                      "halaman_scan": list(d.get("halaman_scan") or []),
+                     "halaman_ocr": list(d.get("halaman_ocr") or []),
                      "terbaca": not d.get("skip_reason"), "skip_reason": d.get("skip_reason")}
                     for d in dokumen],
         "issues": isu,

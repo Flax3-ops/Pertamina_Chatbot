@@ -61,6 +61,13 @@ export default function FieldStatusBadge({ status, fieldKey = '' }) {
         </span>
       )
     }
+    if (status.perlu_dicek === true && status.metode !== 'llm') {
+      return (
+        <span className={`${base} text-violet-600 dark:text-violet-400`} title={kutipan}>
+          Dari {sumber || 'dokumen'}, hasil OCR, mohon dicek
+        </span>
+      )
+    }
     return (
       <span className="text-xs text-slate-500 dark:text-slate-400" title={kutipan}>
         {sumber ? `Dari ${sumber}` : 'Ditemukan di dokumen'}
