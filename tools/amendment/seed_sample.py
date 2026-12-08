@@ -15,11 +15,11 @@ ikn_exists = any("DPPU Nusantara" in item["project_name"] for item in existing)
 if not ikn_exists:
     ikn_params = {
         "project_name": "Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara",
-        "contract_ref": "SP-068/PND900000/2024-S0",
-        "contract_date": "25 April 2024",
+        "contract_ref": "[Nomor Kontrak]",
+        "contract_date": "[Tanggal Kontrak]",
         "amendment_level": "Amendemen II",
-        "tanggal_amendemen": "02 Desember 2025",
-        "prev_amendment_date": "15 Agustus 2025",
+        "tanggal_amendemen": "[Tanggal Amendemen]",
+        "prev_amendment_date": "[Tanggal Amendemen Sebelumnya]",
         "company_name": "PT Pertamina Patra Niaga",
         "company_office": "Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta",
         "company_rep_name": PLACEHOLDER_WAKIL_PERUSAHAAN,
@@ -29,10 +29,10 @@ if not ikn_exists:
         "contractor_rep_name": PLACEHOLDER_WAKIL_KONTRAKTOR,
         "contractor_rep_title": "Direktur Teknik dan Pengembangan",
         "nilai_pekerjaan_baru": 12345600000,
-        "tanggal_sp3mk": "14 Maret 2024",
-        "nomor_sp3mk": "SP3MK-007/PND900000/2024-S0",
+        "tanggal_sp3mk": "[Tanggal SP3MK]",
+        "nomor_sp3mk": "[Nomor SP3MK]",
         "durasi_bulan_pemeliharaan": 6,
-        "tanggal_berlaku_amendemen": "04 September 2025",
+        "tanggal_berlaku_amendemen": "[Tanggal Berlaku Amendemen]",
         "klausul_lampiran": (
             "Mengubah beberapa ketetuan dalam Lampiran B KONTRAK, Lampiran C KONTRAK, "
             "Lampiran D KONTRAK, Lampiran G KONTRAK, Lampiran D-I AMENDEMEN dan Lampiran G-I AMENDEMEN "
@@ -44,18 +44,8 @@ if not ikn_exists:
             "Ibu Kota Negara (IKN) – Penajam Paser Utara dengan ruang lingkup sebagaimana diuraikan dalam "
             "Lampiran B-I AMENDEMEN II."
         ),
-        "tambahan_pekerjaan": (
-            "3. Pekerjaan yang harus dilaksanakan oleh KONTRAKTOR Pengadaan 1 (Satu) Unit Pompa PMK Kap. 3000 GPM "
-            "di IT Balikpapan dengan ruang lingkup sebagaimana diuraikan dalam Lampiran B KONTRAK dengan penambahan "
-            "terdapat dalam Lampiran B-I AMENDEMEN II dan harus diselesaikan sesuai dengan jadwal yang diuraikan dalam "
-            "Lampiran D-I AMENDEMEN II (“PEKERJAAN”)."
-        ),
-        "dasar_dokumen": [
-            "Surat KONTRAKTOR kepada PERUSAHAAN No.10150.S/DPPU-IKN/PGAS/XI/2025 tanggal 21 November 2025 perihal Revisi Penawaran Harga dan Waktu pada Pembangunan DPPU Nusantara Ibu Kota Negara (IKN) – Penajam Paser Utara;",
-            "Notulen Rapat No.NR-794/PND95C000/2025-S5 tanggal 13 Oktober 2025 perihal War Room dan Pembahasan Pengajuan Amendemen Pekerjaan Pembangunan DPPU Ibu Kota Nusantara (IKN) Penajam Paser Utara;",
-            "Notulen Rapat No.NR-950/PND95C000/2025-S5 tanggal 18 November 2025 perihal Pembahasan Pengajuan Amendemen Pekerjaan Pembangunan DPPU Ibu Kota Nusantara (IKN) Penajam Paser Utara;",
-            "Berita Acara Klarifikasi dan Negosiasi Amendemen Waktu dan Biaya No.951/PND95C000/2025-S5 tanggal 02 Desember 2025."
-        ],
+        "tambahan_pekerjaan": "",
+        "dasar_dokumen": [],
         "portal_autentifikasi": "https://tte.komdigi.go.id/verifyPDF"
     }
     docx_bytes = build_amendment_docx(ikn_params)

@@ -237,6 +237,7 @@ def rapikan_seksi(items: list[dict]) -> list[dict]:
                 n += 1
             dipakai.add(n)
             it["_n"] = n
+    gabung.sort(key=lambda it: it["_n"])  # urut menurut nomor romawi final (sort stabil)
     return [{"title": f"{_ke_romawi(it['_n'])}. {it['title']}".strip(), "sub_items": it["sub_items"]}
             for it in gabung]
 
