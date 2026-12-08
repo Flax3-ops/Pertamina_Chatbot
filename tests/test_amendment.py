@@ -50,7 +50,7 @@ class AmendmentBuilderTestCase(unittest.TestCase):
         # Verifikasi Lampiran B-I
         self.assertIn("Lampiran B-I AMENDEMEN II", full_text)
         self.assertIn("LINGKUP PEKERJAAN", full_text)
-        self.assertIn("VIII. Pekerjaan Persiapan", full_text)
+        self.assertIn("[Rincian lingkup pekerjaan belum diisi]", full_text)
         self.assertIn("IX. Pekerjaan sipil dan struktur", full_text)
         self.assertIn("X. Pekerjaan mekanikal dan pemipaan", full_text)
         self.assertIn("XI. Pekerjaan Elektrikal", full_text)

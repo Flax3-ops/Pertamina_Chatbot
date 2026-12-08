@@ -408,80 +408,8 @@ def _render_lampiran_b(doc: Document, params: Dict[str, Any], amendment_level: s
                 _add_bullet(doc, str(item), indent_inches=0.2, bold=False, space_after=2)
         return
 
-    if not _is_ikn(params):
-        # Rincian lingkup bawaan di bawah adalah data proyek DPPU IKN; proyek lain wajib mengisi sendiri.
-        _add_bullet(doc, "[Rincian lingkup pekerjaan belum diisi]", indent_inches=0.2, bold=True, space_after=2)
-        return
-
-    # VIII. Pekerjaan Persiapan
-    _add_bullet(doc, "VIII. Pekerjaan Persiapan", indent_inches=0.2, bold=True, space_after=2)
-    _add_bullet(doc, "a. Izin Akses Keluar Masuk DPPU YIA", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "b. Pembongkaran Sipil dan Struktur DPPU YIA", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "c. Pembongkaran", indent_inches=0.4, space_after=1)
-    _add_bullet(
-        doc,
-        "d. Mobilisasi Aksesoris Tambahan dengan menggunakan truck long bed (long chasis) = 2 unit termasuk loading/unloading di YIA dan DPPU IKN (tanki solar, platform, struktur shelter, DEG, dan panel)",
-        indent_inches=0.4,
-        space_after=4
-    )
-
-    # IX. Pekerjaan sipil dan struktur
-    _add_bullet(doc, "IX. Pekerjaan sipil dan struktur", indent_inches=0.2, bold=True, space_after=2)
-    _add_bullet(doc, "a. CBR Test", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "b. Tanah Urugan (dari luar area Bandara VVIP IKN)", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "c. Pembuatan Capping Beam", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "d. Beton bertulang mutu K-350, tebal = 150 mm, lapis pondasi agregat tebal = 150 mm", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "e. Pemasangan paving blok K-300, tebal = 80 mm, sand bedding tebal = 50 mm, LPA&LPB tebal = 150 mm", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "f. Beton bertulang mutu K-350, tebal = 200 mm, agregat B = 150 mm", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "- Penambahan lingkup pekerjaan Perkerasan Aspal, Jalan Akses, Area Parkir", indent_inches=0.6, space_after=1)
-    _add_bullet(doc, "- Penambahan lingkup pekerjaan perkerasan beton, area modular tank", indent_inches=0.6, space_after=1)
-    _add_bullet(doc, "- Perubahan volume & spesifikasi pekerjaan agregat ukuran 3/5 cm dengan tebal = 200 mm (dari sebelumnya ukuran 2/3)", indent_inches=0.6, space_after=1)
-    _add_bullet(doc, "g. Drainase", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "h. Pagar keliling BRC", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "i. Tiang bendera (Pelat pondasi)", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "j. Mini pile 20 beton bertulang mutu K-500 kg/cm²", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "- Perkerasan beton area modular tank", indent_inches=0.6, space_after=1)
-    _add_bullet(doc, "- Walkway", indent_inches=0.6, space_after=1)
-    _add_bullet(doc, "- Pelat pondasi modular strorage", indent_inches=0.6, space_after=1)
-    _add_bullet(doc, "k. Pondasi Modular Electrical House", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "l. Pondasi modular drain tank", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "m. Pondasi modular supply pump", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "n. Posko security (ukuran 3 x 3 m)", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "o. Kantor utama", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "p. Pondasi Modular Electrical House", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "q. Pedestal", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "r. Filling shed loading/unloading bay", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "s. Drain Tank Shed", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "t. Oily Water Drainase", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "u. Bangunan Gudang Limbah B3", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "v. Pondasi Pompa Drain", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "w. Ruang sampling dan workshop", indent_inches=0.4, space_after=4)
-
-    # Peralihan ke Section Mekanikal, Elektrikal, HSE (Page Break Hal 2 Lampiran B)
-    doc.add_page_break()
-
-    # X. Pekerjaan mekanikal dan pemipaan
-    _add_bullet(doc, "X. Pekerjaan mekanikal dan pemipaan", indent_inches=0.2, bold=True, space_after=2)
-    _add_bullet(doc, "a. Piping – fuel oil/jet A-1 Line (Stainless steel material)", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "- Fitting, flange, gasket, bolt and nuts", indent_inches=0.6, space_after=1)
-    _add_bullet(doc, "- Valve", indent_inches=0.6, space_after=1)
-    _add_bullet(doc, "b. Piping – diesel oil (carbon steel material)", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "c. Piping – water supply line (galvanized material)", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "- Fitting, flange, Gasket, Bolt and Nuts", indent_inches=0.6, space_after=1)
-    _add_bullet(doc, "- Valve", indent_inches=0.6, space_after=4)
-
-    # XI. Pekerjaan Elektrikal
-    _add_bullet(doc, "XI. Pekerjaan Elektrikal", indent_inches=0.2, bold=True, space_after=2)
-    _add_bullet(doc, "a. Cable 3 core – stranded", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "b. Direct buried cable cover", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "c. Indoor lighting fixture", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "d. LED fixture", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "e. Receptable AC", indent_inches=0.4, space_after=1)
-    _add_bullet(doc, "f. Workshop & Sampling room panel", indent_inches=0.4, space_after=4)
-
-    # XII. HSE / Fire Fighting
-    _add_bullet(doc, "XII. HSE / Fire Fighting", indent_inches=0.2, bold=True, space_after=2)
-    _add_bullet(doc, "a. Safety Sign DPPU", indent_inches=0.4, space_after=4)
+    # Tanpa scope_items (autofill atau isian pengguna): placeholder, tidak ada daftar bawaan proyek tertentu.
+    _add_bullet(doc, "[Rincian lingkup pekerjaan belum diisi]", indent_inches=0.2, bold=True, space_after=2)
 
 
 def _render_lampiran_c(doc: Document, params: Dict[str, Any], amendment_level: str, project_name: str, label: str = "C-I"):

@@ -161,7 +161,6 @@ class KunciLingkupDanNilaiBaOcrTest(unittest.TestCase):
                 type(self)._cache["hasil"] = autofill_amandemen(None, masukan["kontrak_file"], dasar, pakai_llm=False)
         return self._cache["hasil"]
 
-    @unittest.expectedFailure  # dikunci P0; dibuat lulus paket L (field scope_items belum ada)
     def test_scope_items_minimal_34_dari_40(self):
         f = self._autofill()["field_status"].get("scope_items")
         self.assertIsNotNone(f)
