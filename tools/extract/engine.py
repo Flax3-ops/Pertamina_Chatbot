@@ -43,6 +43,13 @@ def _sama(tipe: str, a, b) -> bool:
     return tipe == "teks" and isinstance(a, str) and isinstance(b, str) and _longgar(a) == _longgar(b)
 
 
+def _halaman_ocr(dok: dict[str, dict], kandidat: dict):
+    """Nomor halaman bila kandidat bersumber halaman hasil OCR (kontrak-03 §2.4); selain itu None."""
+    no = kandidat.get("halaman")
+    d = dok.get(kandidat.get("filename")) or {}
+    return no if no is not None and no in (d.get("halaman_ocr") or []) else None
+
+
 def gabung_kandidat(spec: FieldSpec, kandidat: list[dict], dokumen: list[dict],
                     peringkat_peran: dict[str, int] | None = None) -> dict:
     """Kontrak §3.3."""
@@ -71,6 +78,11 @@ def gabung_kandidat(spec: FieldSpec, kandidat: list[dict], dokumen: list[dict],
     status = STATUS_KONFLIK if beda else (STATUS_DIHITUNG if terpilih.get("metode") == "dihitung"
                                           else STATUS_DITEMUKAN)
     hasil = hasil_dari(spec, terpilih, status=status)
+    no_ocr = _halaman_ocr(dok, terpilih)
+    if no_ocr is not None:
+        hasil["perlu_dicek"] = True
+        catatan = f"Dibaca dari hasil OCR halaman {no_ocr}; mohon dicek."
+        hasil["catatan"] = f"{hasil['catatan']} {catatan}".strip()
     hasil["alternatif"] = [{"value": k["value"], "source": hasil_dari(spec, k)["source"]} for k in sama_]
     hasil["konflik"] = [{"value": k["value"], "source": hasil_dari(spec, k)["source"]} for k in beda]
     return hasil

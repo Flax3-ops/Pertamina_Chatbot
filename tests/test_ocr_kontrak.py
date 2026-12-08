@@ -100,8 +100,6 @@ class OcrKonstantaTest(unittest.TestCase):
             self.assertEqual("", pdf[2].get_text().strip())
 
 
-# hapus saat merge O
-@unittest.expectedFailure
 class OcrMesinTest(unittest.TestCase):
     def tearDown(self):
         _lepas_mesin()
@@ -134,8 +132,6 @@ class OcrMesinTest(unittest.TestCase):
             self.assertFalse(ocr.status()["aktif"])
 
 
-# hapus saat merge O
-@unittest.expectedFailure
 class ReadPagesOcrTest(unittest.TestCase):
     def setUp(self):
         self.pdf = buat_pdf_scan(["halaman satu berisi teks biasa yang cukup panjang",

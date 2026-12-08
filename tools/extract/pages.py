@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import re
+import time
 from datetime import date
 
 import pymupdf
 
+import config
+from tools.extract import ocr as ocr_mod
 from tools.tender import doc_text
 
 MIN_HURUF_HALAMAN = 20
@@ -79,15 +82,59 @@ def is_signed(filename: str, teks: str) -> bool:
     return "ditandatangani oleh" in rendah or "ditandatangani secara elektronik" in rendah
 
 
-def read_pages(filename: str, raw: bytes) -> dict:
+def _coba_ocr(hasil: dict, entri: dict, page, mulai: float, percobaan: list) -> None:
+    """OCR satu halaman scan; mengubah entri bila diterima. Tidak pernah melempar."""
+    no = entri["no"]
+    dilewati = hasil["ocr_info"]["dilewati"]
+
+    def lewati(alasan: str) -> None:
+        dilewati.append({"halaman": no, "alasan": alasan})
+
+    if percobaan[0] >= config.OCR_MAX_PAGES:
+        return lewati("melewati OCR_MAX_PAGES")
+    sisa = config.OCR_TOTAL_TIMEOUT - (time.monotonic() - mulai)
+    if sisa <= 0:
+        return lewati("melewati OCR_TOTAL_TIMEOUT")
+    percobaan[0] += 1
+    try:
+        h = ocr_mod.ocr_halaman(page, dpi=config.OCR_DPI, bahasa=config.OCR_LANG,
+                                timeout=min(config.OCR_PAGE_TIMEOUT, sisa))
+    except ocr_mod.OcrGagal as exc:
+        dilewati.append({"halaman": no, "alasan": f"OCR gagal: {exc}"})
+        return
+    except Exception as exc:  # noqa: BLE001 - mesin pihak ketiga tidak boleh menjatuhkan pembacaan
+        dilewati.append({"halaman": no, "alasan": f"OCR galat: {type(exc).__name__}"})
+        return
+    teks = doc_text.sanitize_xml_text(h.teks or "")
+    if len(re.sub(r"\s+", "", teks)) < MIN_HURUF_HALAMAN:
+        dilewati.append({"halaman": no, "alasan": "teks OCR terlalu pendek"})
+        return
+    if h.keyakinan is not None and h.keyakinan < config.OCR_MIN_KEYAKINAN:
+        dilewati.append({"halaman": no, "alasan": "keyakinan OCR rendah"})
+        return
+    entri.update(teks=teks, scan=False, ocr=True, keyakinan=h.keyakinan)
+    hasil["halaman_ocr"].append(no)
+
+
+def read_pages(filename: str, raw: bytes, *, ocr: bool | None = None) -> dict:
     """{"filename", "format", "halaman": [{"no": int|None, "teks": str, "scan": bool}],
         "halaman_scan": [int], "skip_reason": str|None, "bertanda_tangan": bool,
         "tanggal_dokumen": date|None, "tables": [...]}
     PDF: per halaman (pymupdf). Halaman dengan teks < 20 karakter non-spasi = scan.
     Semua halaman scan -> skip_reason = tools.tender.doc_text.REASON_PDF_SCAN.
-    Selain PDF: delegasi ke tools.tender.doc_text.read_document, satu entri halaman no=None."""
+    Selain PDF: delegasi ke tools.tender.doc_text.read_document, satu entri halaman no=None.
+    ocr (kontrak-03 §2.3): None = ikut config.OCR_ENABLED; halaman scan dibaca OCR bila mesin tersedia dan hasilnya
+    diterima (halaman_ocr, ocr_info, entri halaman bertambah "ocr" dan "keyakinan")."""
     hasil = {"filename": filename, "format": "unknown", "halaman": [], "halaman_scan": [], "skip_reason": None,
-             "bertanda_tangan": False, "tanggal_dokumen": None, "tables": []}
+             "bertanda_tangan": False, "tanggal_dokumen": None, "tables": [], "halaman_ocr": [],
+             "ocr_info": {"aktif": False, "mesin": None, "alasan": None, "dilewati": []}}
+    pakai_ocr = config.OCR_ENABLED if ocr is None else bool(ocr)
+    mesin = ocr_mod.mesin_aktif() if pakai_ocr else None
+    if mesin is not None:
+        hasil["ocr_info"].update(aktif=True, mesin=getattr(mesin, "nama", None))
+    else:
+        hasil["ocr_info"]["alasan"] = ocr_mod.status()["alasan"] if pakai_ocr else "OCR dimatikan."
+    mulai, percobaan = time.monotonic(), [0]
     fmt = doc_text.detect_format(filename, raw)
     if fmt == "pdf" and not doc_text.encrypted_office_reason(raw):
         hasil["format"] = "pdf"
@@ -99,7 +146,11 @@ def read_pages(filename: str, raw: bytes) -> dict:
                 for no, page in enumerate(pdf, 1):
                     teks = doc_text.sanitize_xml_text(page.get_text())
                     scan = len(re.sub(r"\s+", "", teks)) < MIN_HURUF_HALAMAN
-                    hasil["halaman"].append({"no": no, "teks": teks, "scan": scan})
+                    entri = {"no": no, "teks": teks, "scan": scan, "ocr": False, "keyakinan": None}
+                    if scan and mesin is not None:
+                        _coba_ocr(hasil, entri, page, mulai, percobaan)
+                        scan = entri["scan"]
+                    hasil["halaman"].append(entri)
                     if scan:
                         hasil["halaman_scan"].append(no)
                     elif no <= MAKS_HALAMAN_TABEL:
