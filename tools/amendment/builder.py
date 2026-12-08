@@ -54,6 +54,8 @@ def format_rupiah_lengkap(nominal: int | float) -> tuple[str, str]:
 # persis. Untuk proyek lain, nilai yang tidak diisi menjadi placeholder kurung siku agar data IKN tidak bocor.
 # ---------------------------------------------------------------------------
 _IKN_RE = re.compile(r"\bIKN\b")
+PLACEHOLDER_WAKIL_PERUSAHAAN = "[Nama Wakil Perusahaan]"
+PLACEHOLDER_WAKIL_KONTRAKTOR = "[Nama Wakil Kontraktor]"
 
 
 def _is_ikn(params: Dict[str, Any]) -> bool:
@@ -927,7 +929,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
 
     # Party I - PERUSAHAAN
     company_office = params.get("company_office", "Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta")
-    company_rep = _pv(params, "company_rep_name", "Riki Madyanto", "[Nama Wakil Perusahaan]")
+    company_rep = _pv(params, "company_rep_name", PLACEHOLDER_WAKIL_PERUSAHAAN, "[Nama Wakil Perusahaan]")
     company_rep_title = _pv(params, "company_rep_title", "Sr. Manager Opt. & Maint. Kalimantan", "[Jabatan Wakil Perusahaan]")
 
     p_part1 = doc.add_paragraph()
@@ -969,7 +971,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
 
     # Party II - KONTRAKTOR
     contractor_office = _pv(params, "contractor_office", "Jakarta Pusat dan berkantor pusat di Jakarta", "[Alamat Kontraktor]")
-    contractor_rep = _pv(params, "contractor_rep_name", "Heru Indriatno", "[Nama Wakil Kontraktor]")
+    contractor_rep = _pv(params, "contractor_rep_name", PLACEHOLDER_WAKIL_KONTRAKTOR, "[Nama Wakil Kontraktor]")
     contractor_rep_title = _pv(params, "contractor_rep_title", "Direktur Teknik dan Pengembangan", "[Jabatan Wakil Kontraktor]")
 
     p_part2 = doc.add_paragraph()

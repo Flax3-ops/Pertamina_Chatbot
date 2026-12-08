@@ -9,7 +9,7 @@ from docx import Document
 from tools.amendment.builder import build_amendment_docx
 from tools.amendment.extractor import extract_context_from_contract
 
-LEAK_TERMS = ["IKN", "PGAS", "Riki", "Heru", "28642900000", "SP3MK-007", "NR-794", "NR-950", "10150.S"]
+LEAK_TERMS = ["IKN", "PGAS","28642900000", "SP3MK-007", "NR-794", "NR-950", "10150.S"]
 
 
 def _strings(value):
@@ -59,6 +59,8 @@ class NoIknLeakTests(unittest.TestCase):
                 self.assertNotIn(term, text, f"{term!r} bocor di DOCX")
             self.assertIn("[", text)
             self.assertIn("[Nama Kontraktor]", text)
+            self.assertIn("[Nama Wakil Perusahaan]", text)
+            self.assertIn("[Nama Wakil Kontraktor]", text)
             self.assertIn("[Nilai Pekerjaan]", text)
 
     def test_template_ikn_tetap_memakai_nilai_lama(self):

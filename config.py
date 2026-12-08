@@ -45,6 +45,16 @@ EXTRACT_LLM_MODEL = os.getenv("EXTRACT_LLM_MODEL", "").strip() or LLM_MODEL_NAME
 EXTRACT_LLM_ENABLED = os.getenv("EXTRACT_LLM_ENABLED", "true").lower() in {"1", "true", "yes"}
 EXTRACT_LLM_MAX_CHARS = int(os.getenv("EXTRACT_LLM_MAX_CHARS", "60000"))
 
+# OCR lokal untuk halaman scan (swarm-02 tahap 2, kontrak-03 §2.1). Tesseract saja, tanpa layanan cloud.
+OCR_ENABLED = os.getenv("OCR_ENABLED", "true").lower() in {"1", "true", "yes"}
+OCR_LANG = os.getenv("OCR_LANG", "ind+eng").strip() or "ind+eng"
+OCR_DPI = int(os.getenv("OCR_DPI", "200"))
+OCR_MAX_PAGES = int(os.getenv("OCR_MAX_PAGES", "30"))              # halaman OCR per dokumen
+OCR_PAGE_TIMEOUT = float(os.getenv("OCR_PAGE_TIMEOUT", "60"))      # detik per halaman
+OCR_TOTAL_TIMEOUT = float(os.getenv("OCR_TOTAL_TIMEOUT", "300"))   # detik per panggilan read_pages
+OCR_MIN_KEYAKINAN = float(os.getenv("OCR_MIN_KEYAKINAN", "35"))    # rata-rata keyakinan 0-100
+TESSERACT_CMD = os.getenv("TESSERACT_CMD", "").strip()             # kosong = shutil.which("tesseract")
+
 # ========================
 # Qdrant Collections
 # ========================

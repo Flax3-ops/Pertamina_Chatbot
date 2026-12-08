@@ -142,6 +142,8 @@ def convert_pdf_to_docx(state: Annotated[dict, InjectedState], target_pdf_name: 
         out_name = output_filename or ""
         output_path = render_to_docx(rks_data, output_filename=out_name)
         filename = os.path.basename(output_path)
+        from tools import generated_files
+        generated_files.simpan_dari_path(output_path)  # best-effort; tahan restart container
         final_title = rks_data.get("cover_page", {}).get("judul_pekerjaan", doc_title)
         num_babs = len(rks_data.get("bab", []))
 

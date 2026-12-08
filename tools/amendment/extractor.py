@@ -6,6 +6,7 @@ import re
 from datetime import datetime
 from typing import Any, Dict
 from docx import Document
+from tools.amendment.builder import PLACEHOLDER_WAKIL_KONTRAKTOR, PLACEHOLDER_WAKIL_PERUSAHAAN
 
 
 def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, Any]:
@@ -117,11 +118,11 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
         "prev_amendment_date": "15 Agustus 2025",
         "company_name": "PT Pertamina Patra Niaga",
         "company_office": "Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta",
-        "company_rep_name": company_rep or "Riki Madyanto",
+        "company_rep_name": company_rep or PLACEHOLDER_WAKIL_PERUSAHAAN,
         "company_rep_title": company_title or "Sr. Manager Opt. & Maint. Kalimantan",
         "contractor_name": contractor_name or "PT PGAS Solution",
         "contractor_office": "Jakarta Pusat dan berkantor pusat di Jakarta",
-        "contractor_rep_name": contractor_rep or "Heru Indriatno",
+        "contractor_rep_name": contractor_rep or PLACEHOLDER_WAKIL_KONTRAKTOR,
         "contractor_rep_title": contractor_title or "Direktur Teknik dan Pengembangan",
         "nilai_pekerjaan_baru": price_val if price_val > 0 else 28642900000,
         "tanggal_sp3mk": "14 Maret 2024",

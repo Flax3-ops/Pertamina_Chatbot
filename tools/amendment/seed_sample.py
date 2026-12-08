@@ -1,6 +1,10 @@
 """Seed official IKN amendment sample into amendment_drafts table."""
 from tools.amendment.archive import AmendmentArchive
-from tools.amendment.builder import build_amendment_docx
+from tools.amendment.builder import (
+    PLACEHOLDER_WAKIL_KONTRAKTOR,
+    PLACEHOLDER_WAKIL_PERUSAHAAN,
+    build_amendment_docx,
+)
 
 archive = AmendmentArchive()
 archive.initialize()
@@ -18,11 +22,11 @@ if not ikn_exists:
         "prev_amendment_date": "15 Agustus 2025",
         "company_name": "PT Pertamina Patra Niaga",
         "company_office": "Jakarta Selatan dan berkantor pusat di Gedung Wisma Tugu II Lantai 2, Jalan HR. Rasuna Said Kav. C7-9, Kota Administrasi Jakarta Selatan, Provinsi DKI Jakarta",
-        "company_rep_name": "Riki Madyanto",
+        "company_rep_name": PLACEHOLDER_WAKIL_PERUSAHAAN,
         "company_rep_title": "Sr. Manager Opt. & Maint. Kalimantan",
         "contractor_name": "PT PGAS Solution",
         "contractor_office": "Jakarta Pusat dan berkantor pusat di Jakarta",
-        "contractor_rep_name": "Heru Indriatno",
+        "contractor_rep_name": PLACEHOLDER_WAKIL_KONTRAKTOR,
         "contractor_rep_title": "Direktur Teknik dan Pengembangan",
         "nilai_pekerjaan_baru": 28642900000,
         "tanggal_sp3mk": "14 Maret 2024",

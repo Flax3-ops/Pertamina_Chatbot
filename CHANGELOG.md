@@ -4,6 +4,26 @@ Seluruh perubahan penting pada proyek **Pertamina_Chatbot** (branch `perbaikan-p
 
 ---
 
+## [2026-12-08] — OCR Tesseract Lokal, Unduhan Persisten (T-02), dan Pembersihan Nama Template IKN (swarm-02 tahap 2)
+
+**Referensi Branch:** `feat/ekstraksi-03` (basis `bd998ae`; belum di-push dan belum di-deploy)
+
+### Ditambahkan (`Added`)
+- **OCR Lokal:** [tools/extract/ocr.py](tools/extract/ocr.py) menjalankan Tesseract lokal (tanpa layanan eksternal) untuk halaman PDF scan; [pages.py](tools/extract/pages.py) dan [engine.py](tools/extract/engine.py) memakainya hanya bila halaman tidak punya teks. Hasil OCR tetap melewati verifikasi kutipan. [Dockerfile.backend](Dockerfile.backend) memasang Tesseract (belum dibangun).
+- **Unduhan Persisten (T-02):** [tools/generated_files.py](tools/generated_files.py) menyimpan hasil konversi agar tautan unduhan tetap valid setelah proses dimulai ulang; [api/main.py](api/main.py) diselaraskan.
+- **Test:** `test_download_persisten.py`, `test_ocr_pipeline.py`, `test_ocr_tesseract_nyata.py` (dilewati bila Tesseract tidak terpasang).
+
+### Diubah (`Changed`)
+- **Pembersihan Template IKN:** nama template IKN tidak lagi bocor ke keluaran amandemen ([builder.py](tools/amendment/builder.py), [extractor.py](tools/amendment/extractor.py), [seed_sample.py](tools/amendment/seed_sample.py), [autofill.py](tools/amendment/autofill.py)); penandatangan memakai placeholder.
+- Penanda `expectedFailure` pada test kontrak tahap ini dihapus setelah paket pemilik di-merge.
+
+### Verifikasi & Status
+- **Akurasi (tanpa LLM):** Tender 12/12 + 8/8; Amandemen 24/24 + 6/6.
+- **Test:** seluruh test backend OK (2 skip: test Tesseract nyata); 0 expectedFailure, 0 unexpected success; build frontend bersih; lint 18 masalah (baseline).
+- **Status:** Belum di-push dan belum di-deploy; menunggu konfirmasi pemilik.
+
+---
+
 ## [2026-12-07] — Isi Otomatis Form Tender/Kontrak dan Amandemen dari Dokumen (swarm-02 tahap 1)
 
 **Referensi Branch:** `feat/ekstraksi-02` (basis `b504886`; belum di-push dan belum di-deploy)
