@@ -56,13 +56,11 @@ class AntarmukaLingkupTest(unittest.TestCase):
 
 
 class EkstrakScopeItemsTest(unittest.TestCase):
-    @unittest.expectedFailure
     def test_struktur_judul_romawi_sub_huruf_poin(self):
         hasil = lingkup.ekstrak_scope_items([_dokumen()])
         self.assertIsNotNone(hasil)
         self.assertEqual(_normal(S.SCOPE_ITEMS_HARAPAN), _normal(hasil["nilai"]))
 
-    @unittest.expectedFailure
     def test_metadata_sumber_halaman_perlu_dicek(self):
         hasil = lingkup.ekstrak_scope_items([_dokumen()])
         self.assertIsNotNone(hasil)
@@ -71,25 +69,21 @@ class EkstrakScopeItemsTest(unittest.TestCase):
         self.assertIs(hasil["perlu_dicek"], True)
         self.assertEqual({"nilai", "sumber", "halaman", "perlu_dicek"}, set(hasil))
 
-    @unittest.expectedFailure
     def test_ba_negosiasi_juga_sumber_sah(self):
         hasil = lingkup.ekstrak_scope_items([_dokumen("BA Klarifikasi dan Negosiasi Contoh.pdf",
                                                       peran="ba_negosiasi")])
         self.assertIsNotNone(hasil)
         self.assertEqual("BA Klarifikasi dan Negosiasi Contoh.pdf", hasil["sumber"])
 
-    @unittest.expectedFailure
     def test_peran_lain_diabaikan(self):
         for peran in ("lain", "nota_dinas", "kontrak_induk", "amandemen_sebelumnya"):
             self.assertIsNone(lingkup.ekstrak_scope_items([_dokumen(peran=peran)]), peran)
 
-    @unittest.expectedFailure
     def test_tanpa_bagian_pekerjaan_tambah_mengembalikan_none(self):
         tanpa = S.pdf_halaman(["Surat biasa.\nTidak ada tabel pekerjaan tambah di sini, hanya basa-basi surat."])
         self.assertIsNone(lingkup.ekstrak_scope_items([_dokumen(raw=tanpa)]))
         self.assertIsNone(lingkup.ekstrak_scope_items([]))
 
-    @unittest.expectedFailure
     def test_surat_vendor_diutamakan_atas_ba_tanpa_tabel(self):
         ba = _dokumen("BA Klarifikasi dan Negosiasi Contoh.pdf", S.pdf_ba_negosiasi("Rp 1,-"), "ba_negosiasi")
         hasil = lingkup.ekstrak_scope_items([ba, _dokumen()])
@@ -98,7 +92,6 @@ class EkstrakScopeItemsTest(unittest.TestCase):
 
 
 class AutofillScopeItemsTest(unittest.TestCase):
-    @unittest.expectedFailure
     def test_field_scope_items_terisi_untuk_jenis_lingkup(self):
         h = _autofill([(S.NAMA_SURAT_VENDOR, S.pdf_surat_vendor())])
         self.assertIn("lingkup", h["jenis_amandemen"]["nilai"])
@@ -126,7 +119,6 @@ class BuilderBersihLingkupTest(unittest.TestCase):
         self.assertTrue(self.POLA_ROMAWI.search('    _add_bullet(doc, "VIII. Contoh", indent_inches=0.2)'))
         self.assertFalse(self.POLA_SUB.search('_add_bullet(doc, sub.get("title", ""), indent_inches=0.4)'))
 
-    @unittest.expectedFailure
     def test_builder_tanpa_daftar_lingkup_tertulis(self):
         kode = BUILDER.read_text(encoding="utf-8")
         self.assertEqual(0, len(self.POLA_SUB.findall(kode)), "butir sub huruf masih tertulis di builder.py")

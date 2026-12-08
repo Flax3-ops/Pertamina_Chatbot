@@ -9,7 +9,7 @@ import dataclasses
 import re
 from datetime import date
 
-from tools.amendment import waktu
+from tools.amendment import lingkup, waktu
 from tools.extract import engine, pages, verify
 from tools.extract.schema import STATUS_KOSONG, FieldSpec, hasil_kosong
 
@@ -78,6 +78,8 @@ AMANDEMEN_SPECS: tuple = (
        kata=("lingkup", "volume")),
     _s("tambahan_pekerjaan", "Tambahan Pekerjaan", "teks", "Pekerjaan tambahan (jenis lingkup).", llm=True,
        kata=("pekerjaan tambah", "penambahan pekerjaan")),
+    _s("scope_items", "Rincian Lingkup Pekerjaan (Lampiran B)", "daftar",
+       "Rincian lingkup pekerjaan tambah dari tabel surat kontraktor (jenis lingkup).", kata=("pekerjaan tambah",)),
     _s("tanggal_amendemen", "Tanggal Amendemen", "tanggal", "Tanggal tanda tangan terakhir amandemen.",
        sumber=False),
 )
@@ -701,6 +703,18 @@ def _kumpulkan(induk: list[dict], dasar: list[dict], jenis: list[str], tingkat: 
         for d, no, t, m in _temu(dasar, _P_TAMBAHAN_KERJA):
             k["tambahan_pekerjaan"].append(_kand(m.group(1).strip(), d, no, _potong(t, m.start(), m.end())))
             break
+        rincian = lingkup.ekstrak_scope_items(dasar)
+        if rincian:
+            hal = rincian["halaman"][0] if rincian["halaman"] else None
+            k["scope_items"].append(_kand(rincian["nilai"], {"filename": rincian["sumber"], "peran": None}, hal,
+                                          location="tabel pekerjaan tambah", metode="tabel", perlu_dicek=True,
+                                          catatan="Usulan lingkup dari dokumen kontraktor; mohon ditinjau."))
+            if not k["tambahan_pekerjaan"]:
+                ringkas = lingkup.ringkas_judul(rincian["nilai"])
+                if ringkas:
+                    k["tambahan_pekerjaan"].append(_kand(
+                        ringkas, {"filename": rincian["sumber"], "peran": None}, hal,
+                        location="judul bagian pekerjaan tambah", metode="tabel", perlu_dicek=True))
     return k
 
 
@@ -857,7 +871,8 @@ def autofill_amandemen(kontrak_record: dict | None, kontrak_file: tuple[str, byt
             "catatan": f"Dasar dokumen dengan awalan huruf mulai {huruf}."})
 
     # LLM hanya untuk field yang relevan dengan jenis amandemen (§7)
-    gated = {"nilai_pekerjaan_baru": "nilai", "lingkup_pekerjaan": "lingkup", "tambahan_pekerjaan": "lingkup"}
+    gated = {"nilai_pekerjaan_baru": "nilai", "lingkup_pekerjaan": "lingkup", "tambahan_pekerjaan": "lingkup",
+             "scope_items": "lingkup"}
     specs = tuple(dataclasses.replace(s, llm_boleh=False) if gated.get(s.key) and gated[s.key] not in jenis["nilai"]
                   else s for s in AMANDEMEN_SPECS)
     _lapor(progres, "Melengkapi dengan AI", 70)
