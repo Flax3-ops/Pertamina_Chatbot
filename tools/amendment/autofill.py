@@ -45,7 +45,7 @@ AMANDEMEN_SPECS: tuple = (
     _s("contractor_rep_name", "Nama Perwakilan Kontraktor", "teks", "Nama penandatangan kontraktor."),
     _s("contractor_rep_title", "Jabatan Perwakilan Kontraktor", "teks", "Jabatan penandatangan kontraktor."),
     _s("nilai_pekerjaan_baru", "Nilai Pekerjaan Baru", "uang", "Nilai pekerjaan setelah amandemen (jenis nilai).",
-       llm=True, kata=("nilai", "menjadi Rp", "harga kontrak")),
+       llm=False, kata=("nilai", "menjadi Rp", "harga kontrak")),
     _s("nilai_kontrak_induk", "Nilai Kontrak Induk", "uang", "Nilai pekerjaan pada kontrak induk.", llm=True,
        kata=("Nilai PEKERJAAN", "sebesar Rp")),
     _s("tanggal_sp3mk", "Tanggal SP3MK", "teks", "Tanggal SP3MK bila ada.", llm=True, kata=("SP3MK",)),
@@ -85,6 +85,7 @@ _SPEC = {s.key: s for s in AMANDEMEN_SPECS}
 
 PERINGKAT_PERAN_AMANDEMEN = {"ba_negosiasi": 0, "nota_dinas": 1, "notulen": 2, "surat_kontraktor": 3,
                              "amandemen_sebelumnya": 4, "perhitungan": 5, "kontrak_induk": 6, "lain": 7}
+PERAN_NILAI_SAH = ("ba_negosiasi", "nota_dinas", "notulen")
 PERAN_DASAR_JENIS = ("nota_dinas", "ba_negosiasi")
 
 # ---------------------------------------------------------------------------
@@ -423,6 +424,7 @@ _P_KEPADA = re.compile(r"Kepada\s*:\s*(.+?)\s+Dari\s*:", re.I)
 _P_PERIHAL = re.compile(r"Perihal\s*:\s*(.{0,400})", re.I)
 _P_NILAI_INDUK = re.compile(r"Nilai\s+PEKERJAAN[^.]{0,150}?sebesar\s+Rp\.?\s*([\d.,]+)", re.I)
 _P_NILAI_BARU = re.compile(r"nilai\s+(?:pekerjaan|kontrak)(?:[^.]|\.(?=\d)){0,120}?menjadi\s+Rp\.?\s*([\d.,]+)", re.I)
+_P_USULAN_VENDOR = re.compile(r"usul|penawaran|permohonan|Total\s+Material", re.I)
 _P_SP3MK_NOMOR = re.compile(r"SP3MK\s*(?:No\.?|Nomor)\s*:?\s*([A-Z0-9][\w./-]*)", re.I)
 _P_SP3MK_TGL = re.compile(rf"(?:SP3MK(?:[^.]|\.(?=\S)){{0,120}}?tanggal|tanggal\s+SP3MK)\s*:?\s*({_TGL})", re.I)
 # "... sejak 14 Maret 2024 TANGGAL SP3MK" (tanggal mendahului labelnya)
@@ -582,10 +584,13 @@ def _kumpulkan(induk: list[dict], dasar: list[dict], jenis: list[str], tingkat: 
             k["nilai_kontrak_induk"].append(_kand(nilai, d, no, _potong(t, m.start(), m.end()),
                                                   location="butir 3 kontrak induk"))
     if "nilai" in jenis:
-        for d, no, t, m in _temu(dasar, _P_NILAI_BARU):
+        # hanya dokumen kesepakatan/final; surat permohonan/penawaran vendor bukan sumber nilai amandemen
+        for d, no, t, m in _temu(dasar, _P_NILAI_BARU, *PERAN_NILAI_SAH):
+            if _P_USULAN_VENDOR.search(m.group(0)):
+                continue
             nilai = _uang(m.group(1))
             if nilai:
-                k["nilai_pekerjaan_baru"].append(_kand(nilai, d, no, _potong(t, m.start(), m.end())))
+                k["nilai_pekerjaan_baru"].append(_kand(nilai, d, no, _potong(t, m.start(), m.end()), perlu_dicek=True))
     for d, no, t, m in _temu(semua, _P_SP3MK_NOMOR):
         k["nomor_sp3mk"].append(_kand(m.group(1).rstrip(".,;"), d, no, _potong(t, m.start(), m.end())))
     for pola in (_P_SP3MK_TGL, _P_SP3MK_TGL_DEPAN):

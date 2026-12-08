@@ -71,6 +71,18 @@ class KunciAmandemenIknIiTest(unittest.TestCase):
                     "mpa_tanggal", "tanggal_berlaku_amendemen", "tanggal_akhir_kontrak"):
             self.assertNotEqual(fs[key]["status"], "tidak ditemukan", key)
 
+    def test_nilai_baru_tidak_dari_llm_atau_surat_vendor(self):
+        masukan = skor.muat_masukan(KASUS)
+        from tools.amendment.autofill import autofill_amandemen
+        jawaban = {"fields": {"nilai_pekerjaan_baru": {"nilai": 1, "kutipan": "Total Material dan Jasa",
+                                                       "berkas": "x.pdf", "halaman": 1}}}
+        with mock.patch("tools.extract.llm.complete_json", return_value=jawaban):
+            h = autofill_amandemen(None, masukan["kontrak_file"], masukan["dasar_files"], pakai_llm=True)
+        nb = h["field_status"]["nilai_pekerjaan_baru"]
+        self.assertNotEqual(nb.get("metode"), "llm")
+        self.assertNotIn("nilai_pekerjaan_baru", h["llm"]["diterima"])
+        self.assertNotEqual(nb["value"], 1)
+
     def test_halaman_scan_ditandai_tanpa_crash(self):
         hasil = self._autofill()
         induk = next(d for d in hasil["dokumen"] if d["peran"] == "kontrak_induk")

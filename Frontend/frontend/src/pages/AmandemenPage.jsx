@@ -559,7 +559,8 @@ export default function AmandemenPage() {
       form.contract_ref?.trim() &&
       form.contract_date?.trim() &&
       form.contractor_name?.trim() &&
-      isValidNumber(form.nilai_pekerjaan_baru) &&
+      // Nilai baru wajib untuk jenis nilai (dan template IKN); amandemen waktu saja tidak memerlukannya.
+      (!(isTemplate || jenisDipilih.includes('nilai')) || isValidNumber(form.nilai_pekerjaan_baru)) &&
       isValidNumber(form.mpp_hari) &&
       isValidNumber(form.mpl_hari) &&
       isValidNumber(form.mpa_hari) &&
@@ -887,7 +888,8 @@ export default function AmandemenPage() {
                     htmlFor="amd-nilai"
                     className="mb-1.5 block text-sm font-semibold text-slate-700"
                   >
-                    Nilai Pekerjaan Baru (Rp) <span className="text-rose-600 dark:text-rose-400">*</span>
+                    Nilai Pekerjaan Baru (Rp){' '}
+                    {(isTemplate || jenisDipilih.includes('nilai')) && <span className="text-rose-600 dark:text-rose-400">*</span>}
                   </label>
                   <input
                     id="amd-nilai"
@@ -897,7 +899,7 @@ export default function AmandemenPage() {
                     step="100000"
                     value={form.nilai_pekerjaan_baru}
                     onChange={(e) => setField('nilai_pekerjaan_baru', e.target.value)}
-                    required
+                    required={isTemplate || jenisDipilih.includes('nilai')}
                     className="input-field"
                   />
   {badge('nilai_pekerjaan_baru')}

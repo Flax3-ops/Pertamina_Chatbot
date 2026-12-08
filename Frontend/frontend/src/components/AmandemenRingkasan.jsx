@@ -11,7 +11,8 @@ const FIELDS = {
   contract_date: { label: 'Tanggal Kontrak Induk', wajib: true, ph: 'cth. 25 April 2024' },
   project_name: { label: 'Nama Pekerjaan / Proyek', wajib: true },
   contractor_name: { label: 'Nama Kontraktor', wajib: true },
-  nilai_pekerjaan_baru: { label: 'Nilai Pekerjaan Baru (Rp, belum PPN)', wajib: true, type: 'number' },
+  // wajib hanya untuk jenis nilai (dihitung di komponen); tidak pernah diisi AI
+  nilai_pekerjaan_baru: { label: 'Nilai Pekerjaan Baru (Rp, belum PPN)', type: 'number' },
   tanggal_amendemen: { label: 'Tanggal Amandemen Ditandatangani', ph: 'Kosongkan untuk hari ini' },
   company_rep_name: { label: 'Pejabat Perusahaan (Pertamina)' },
   company_rep_title: { label: 'Jabatan Pejabat Perusahaan' },
@@ -72,8 +73,9 @@ function Lipat({ judul, jumlah, terbuka, onToggle, children, hint }) {
   )
 }
 
-function Kolom({ k, form, onField, status, tanpaBadge = false, children }) {
+function Kolom({ k, form, onField, status, tanpaBadge = false, wajibNilai = false, children }) {
   const def = FIELDS[k]
+  const wajib = k === 'nilai_pekerjaan_baru' ? wajibNilai : Boolean(def.wajib)
   const id = `rk-${k}`
   const nilai = toInput(form[k])
   const common = {
@@ -87,7 +89,7 @@ function Kolom({ k, form, onField, status, tanpaBadge = false, children }) {
   return (
     <div className={def.type === 'textarea' ? 'sm:col-span-2' : ''}>
       <label htmlFor={id} className="mb-1.5 block text-sm font-semibold">
-        {def.label} {def.wajib && <span className="text-rose-600 dark:text-rose-400">*</span>}
+        {def.label} {wajib && <span className="text-rose-600 dark:text-rose-400">*</span>}
       </label>
       {def.type === 'textarea' ? (
         <textarea rows={3} {...common} />
@@ -125,6 +127,8 @@ export default function AmandemenRingkasan({
   const kosongSt = (st) => KOSONG_STATUS.has(st?.status)
   const perluCek = (st) => Boolean(st?.perlu_dicek) && (st.status === 'ditemukan' || st.status === 'dihitung')
 
+  const nilaiWajib = Array.isArray(jenisDipilih) && jenisDipilih.includes('nilai')
+
   // Klasifikasi per field: butuh tindakan, perlu dicek, terisi, atau opsional yang tidak ditemukan.
   const need = []
   const cek = []
@@ -132,7 +136,7 @@ export default function AmandemenRingkasan({
   const opsional = []
   for (const k of FIELD_UMUM) {
     const st = stat(k)
-    const wajib = Boolean(FIELDS[k].wajib)
+    const wajib = k === 'nilai_pekerjaan_baru' ? nilaiWajib : Boolean(FIELDS[k].wajib)
     if (st?.status === 'konflik') need.push(k)
     else if (kosongSt(st) || !st) (wajib ? need : opsional).push(k)
     else if (perluCek(st) && !konf.has(k) && !isEmpty(form[k])) cek.push(k)
@@ -306,7 +310,7 @@ export default function AmandemenRingkasan({
       <li key={k} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
         {sedangUbah ? (
           <div className="space-y-2">
-            <Kolom k={k} form={form} onField={onField} status={st} />
+            <Kolom k={k} wajibNilai={nilaiWajib} form={form} onField={onField} status={st} />
             <button
               type="button"
               onClick={() => selesaiBaris(k)}
@@ -362,7 +366,7 @@ export default function AmandemenRingkasan({
           {tingkatDiAtas && <div className="mb-4">{blokTingkat}</div>}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {need.map((k) => (
-              <Kolom key={k} k={k} form={form} onField={onField} status={stat(k)} tanpaBadge={stat(k)?.status === 'konflik'}>
+              <Kolom key={k} k={k} wajibNilai={nilaiWajib} form={form} onField={onField} status={stat(k)} tanpaBadge={stat(k)?.status === 'konflik'}>
                 {alternatif(k)}
               </Kolom>
             ))}
@@ -449,7 +453,7 @@ export default function AmandemenRingkasan({
         {ubahWaktu && (
           <div className="mt-4 grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2 dark:border-slate-800">
             {[...WAKTU_MASUKAN, ...WAKTU_KELUARAN].map((k) => (
-              <Kolom key={k} k={k} form={form} onField={onField} status={stat(k)} />
+              <Kolom key={k} k={k} wajibNilai={nilaiWajib} form={form} onField={onField} status={stat(k)} />
             ))}
           </div>
         )}
@@ -466,7 +470,7 @@ export default function AmandemenRingkasan({
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {terisi.map((k) => (
-              <Kolom key={k} k={k} form={form} onField={onField} status={stat(k)} />
+              <Kolom key={k} k={k} wajibNilai={nilaiWajib} form={form} onField={onField} status={stat(k)} />
             ))}
           </div>
         </Lipat>
@@ -483,7 +487,7 @@ export default function AmandemenRingkasan({
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {opsional.map((k) => (
-              <Kolom key={k} k={k} form={form} onField={onField} status={stat(k)} />
+              <Kolom key={k} k={k} wajibNilai={nilaiWajib} form={form} onField={onField} status={stat(k)} />
             ))}
           </div>
         </Lipat>

@@ -554,5 +554,58 @@ class PerbaikanQa2Test(unittest.TestCase):
         self.assertIsNone(verify.cari_kutipan("PT Contoh Karangan Sejahtera berkedudukan", [d], "a.pdf", 1))
 
 
+class NilaiBaruTanpaLlmTest(unittest.TestCase):
+    """QA putaran 3: nilai_pekerjaan_baru tidak boleh diisi LLM maupun angka usulan vendor."""
+
+    SURAT = ("SURAT\nPermohonan Penambahan Pekerjaan\nTotal Material dan Jasa Rp 999.000.000,-\n"
+             "Usulan nilai pekerjaan menjadi Rp 999.000.000 belum PPN.")
+    ND_NILAI = nd_teks(perihal="Perubahan Waktu dan Biaya Amendemen Pengadaan Alat Contoh")
+
+    def _dasar(self, extra=None):
+        return [("Nota_Dinas_contoh.pdf", pdf_bytes([self.ND_NILAI])),
+                ("Surat_Vendor_contoh.pdf", pdf_bytes([self.SURAT]))] + (extra or [])
+
+    def test_spec_tidak_llm(self):
+        self.assertFalse(next(s for s in AMANDEMEN_SPECS if s.key == "nilai_pekerjaan_baru").llm_boleh)
+
+    def test_llm_nilai_dibuang(self):
+        jawaban = {"fields": {"nilai_pekerjaan_baru": {
+            "nilai": 999000000, "kutipan": "Total Material dan Jasa Rp 999.000.000", "berkas": "Surat_Vendor_contoh.pdf",
+            "halaman": 1}}}
+        with mock.patch("tools.extract.llm.complete_json", return_value=jawaban) as llm:
+            h = autofill_amandemen(None, ("kontrak-induk.pdf", induk_pdf()), self._dasar(), pakai_llm=True)
+        self.assertIn("nilai", h["jenis_amandemen"]["nilai"])
+        nb = h["field_status"]["nilai_pekerjaan_baru"]
+        self.assertEqual(nb["status"], STATUS_KOSONG)
+        self.assertNotIn("nilai_pekerjaan_baru", h["llm"]["diterima"])
+        for c in llm.call_args_list:
+            self.assertNotIn("nilai_pekerjaan_baru", c.kwargs.get("prompt") or c.args[0])
+
+    def test_engine_membuang_jawaban_field_terlarang(self):
+        from tools.extract.engine import ekstrak
+        from tools.extract.schema import FieldSpec
+        spec = FieldSpec("nilai_pekerjaan_baru", "Nilai", "uang", "-", llm_boleh=False)
+        d = dok("a.pdf", ["Total Material dan Jasa Rp 999.000"], "surat_kontraktor")
+        jawaban = {"fields": {"nilai_pekerjaan_baru": {"nilai": 999000, "kutipan": "Total Material dan Jasa Rp 999.000",
+                                                       "berkas": "a.pdf", "halaman": 1}}}
+        with mock.patch("tools.extract.llm.complete_json", return_value=jawaban):
+            hasil = ekstrak([spec], [d], {}, pakai_llm=True)
+        self.assertEqual(hasil["fields"]["nilai_pekerjaan_baru"]["status"], STATUS_KOSONG)
+
+    def test_total_material_jasa_surat_vendor_bukan_kandidat(self):
+        h = jalankan(dasar=self._dasar())
+        nb = h["field_status"]["nilai_pekerjaan_baru"]
+        self.assertEqual(nb["status"], STATUS_KOSONG)
+        self.assertFalse(nb.get("kandidat"))
+
+    def test_label_ba_negosiasi_diterima_perlu_dicek(self):
+        ba = ("BERITA ACARA\nKlarifikasi dan Negosiasi Harga\n"
+              "Disepakati nilai pekerjaan setelah amendemen menjadi Rp 555.000.000,- belum PPN.")
+        h = jalankan(dasar=self._dasar([("BA_Negosiasi_contoh.pdf", pdf_bytes([ba]))]))
+        nb = h["field_status"]["nilai_pekerjaan_baru"]
+        self.assertEqual((nb["status"], nb["value"]), (STATUS_DITEMUKAN, 555000000))
+        self.assertTrue(nb["perlu_dicek"])
+
+
 if __name__ == "__main__":
     unittest.main()
