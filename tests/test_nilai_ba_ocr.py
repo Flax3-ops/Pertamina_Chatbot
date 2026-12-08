@@ -41,11 +41,9 @@ class NilaiBaOcrTest(_Dasar, unittest.TestCase):
         self.cek("rp_baris_baru")
 
     # variasi rusak yang belum tertangkap: dikunci untuk paket N
-    @unittest.expectedFailure
     def test_rp_titik_dan_pemisah_spasi(self):
         self.cek("rp_titik_spasi")
 
-    @unittest.expectedFailure
     def test_spasi_setelah_titik_pemisah(self):
         self.cek("spasi_setelah_titik")
 

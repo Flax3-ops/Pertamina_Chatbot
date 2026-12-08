@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
 import time
 from contextlib import ExitStack
@@ -200,12 +202,39 @@ def _out_bawaan(pakai_llm: bool) -> Path:
     return root / "revisi" / "eval" / f"{stempel}-ekstraksi{'-llm' if pakai_llm else ''}"
 
 
+IMAGE_DOCKER = "pertaminacbafcd6c4f.azurecr.io/pertamina-backend:latest"
+
+
+def _jalankan_di_docker(args: argparse.Namespace) -> int:
+    """Jalankan skrip ini di image lokal: tanpa jaringan, repo dan sampel read-only, hanya folder keluaran yang rw."""
+    root = skor.sample_dir()
+    if root is None:
+        print(f"Galat: {skor.ENV_SAMPLE_DIR} belum diatur atau bukan folder.", file=sys.stderr)
+        return KODE_DATA_TIDAK_ADA
+    out = Path(args.out) if args.out else root / "revisi" / "eval" / f"{datetime.now():%Y%m%d}-ekstraksi-docker"
+    out.mkdir(parents=True, exist_ok=True)
+    perintah = ["docker", "run", "--rm", "--network", "none",
+                "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "PYTHONPATH=/repo", "-e", f"{skor.ENV_SAMPLE_DIR}=/sample",
+                "-v", f"{ROOT}:/repo:ro", "-v", f"{root}:/sample:ro", "-v", f"{out.resolve()}:/out:rw",
+                "-w", "/repo", IMAGE_DOCKER, "python", "scripts/eval_ekstraksi.py", "--kasus", args.kasus,
+                "--out", "/out"]
+    env = {**os.environ, "MSYS_NO_PATHCONV": "1"}
+    print(f"Menjalankan di Docker (tanpa jaringan); keluaran: {out}", flush=True)
+    return subprocess.call(perintah, env=env)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Evaluasi akurasi ekstraksi Tender/Amandemen.")
     ap.add_argument("--kasus", choices=[*KASUS_SEMUA, "semua"], default="semua")
     ap.add_argument("--llm", action="store_true", help="pakai LLM sungguhan (bawaan: tanpa LLM)")
     ap.add_argument("--out", help="folder keluaran (bawaan: $PERTAMINA_SAMPLE_DIR/revisi/eval/<waktu>-ekstraksi[-llm])")
+    ap.add_argument("--docker", action="store_true",
+                    help="jalankan di image lokal --network none (OCR tersedia; tidak bisa dengan --llm)")
     args = ap.parse_args(argv)
+    if args.docker:
+        if args.llm:
+            ap.error("--docker tanpa jaringan: tidak bisa dipakai bersama --llm")
+        return _jalankan_di_docker(args)
 
     if skor.sample_dir() is None:
         print(f"Galat: {skor.ENV_SAMPLE_DIR} belum diatur atau bukan folder. Atur ke folder Agenticv4 "
