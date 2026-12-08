@@ -11,6 +11,12 @@ import config
 from tools.extract import ocr as ocr_mod
 from tools.tender import doc_text
 
+
+def _jam() -> float:
+    """Jam monoton untuk batas waktu OCR; dipisah agar test bisa mem-patch tanpa mengganti time.monotonic global."""
+    return time.monotonic()
+
+
 MIN_HURUF_HALAMAN = 20
 MAKS_HALAMAN_TABEL = 25
 
@@ -92,7 +98,7 @@ def _coba_ocr(hasil: dict, entri: dict, page, mulai: float, percobaan: list) -> 
 
     if percobaan[0] >= config.OCR_MAX_PAGES:
         return lewati("melewati OCR_MAX_PAGES")
-    sisa = config.OCR_TOTAL_TIMEOUT - (time.monotonic() - mulai)
+    sisa = config.OCR_TOTAL_TIMEOUT - (_jam() - mulai)
     if sisa <= 0:
         return lewati("melewati OCR_TOTAL_TIMEOUT")
     percobaan[0] += 1
@@ -134,7 +140,7 @@ def read_pages(filename: str, raw: bytes, *, ocr: bool | None = None) -> dict:
         hasil["ocr_info"].update(aktif=True, mesin=getattr(mesin, "nama", None))
     else:
         hasil["ocr_info"]["alasan"] = ocr_mod.status()["alasan"] if pakai_ocr else "OCR dimatikan."
-    mulai, percobaan = time.monotonic(), [0]
+    mulai, percobaan = _jam(), [0]
     fmt = doc_text.detect_format(filename, raw)
     if fmt == "pdf" and not doc_text.encrypted_office_reason(raw):
         hasil["format"] = "pdf"

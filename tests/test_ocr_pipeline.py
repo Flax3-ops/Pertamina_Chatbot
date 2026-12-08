@@ -35,7 +35,7 @@ class OcrPagesTest(unittest.TestCase):
     def test_batas_waktu_total(self):
         ocr.pasang_mesin(MesinTiruan())
         jam = iter([0.0, 1.0, 400.0, 400.0, 400.0])
-        with mock.patch.object(pages.time, "monotonic", side_effect=lambda: next(jam)):
+        with mock.patch.object(pages, "_jam", side_effect=lambda: next(jam)):
             h = pages.read_pages("a.pdf", _pdf(2), ocr=True)
         self.assertEqual([2], h["halaman_ocr"])
         self.assertEqual([3], h["halaman_scan"])
