@@ -26,7 +26,7 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
     contractor_name = ""
     contractor_rep = ""
     contractor_title = ""
-    price_val = 28642900000 if is_template_ikn else 0
+    price_val = 12345600000 if is_template_ikn else 0
 
     if docx_bytes:
         try:
@@ -124,7 +124,7 @@ def extract_context_from_contract(contract_record: Dict[str, Any]) -> Dict[str, 
         "contractor_office": "Jakarta Pusat dan berkantor pusat di Jakarta",
         "contractor_rep_name": contractor_rep or PLACEHOLDER_WAKIL_KONTRAKTOR,
         "contractor_rep_title": contractor_title or "Direktur Teknik dan Pengembangan",
-        "nilai_pekerjaan_baru": price_val if price_val > 0 else 28642900000,
+        "nilai_pekerjaan_baru": price_val if price_val > 0 else 12345600000,
         "tanggal_sp3mk": "14 Maret 2024",
         "nomor_sp3mk": "SP3MK-007/PND900000/2024-S0",
         "durasi_bulan_pemeliharaan": 6,

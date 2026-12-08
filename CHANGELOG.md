@@ -4,6 +4,24 @@ Seluruh perubahan penting pada proyek **Pertamina_Chatbot** (branch `perbaikan-p
 
 ---
 
+## [2026-12-08] — Rekap Harga & Lingkup B-II dari Dokumen Vendor (swarm t3, T-01)
+
+**Referensi Branch:** `feat/t3-h` (basis `perbaikan-pertashop`; belum di-push dan belum di-deploy)
+
+### Ditambahkan (`Added`)
+- **Rekap Lampiran C dinamis:** [rekap.py](tools/amendment/rekap.py) menghitung subtotal, risiko, pembulatan, dan selisih terhadap Nilai Pekerjaan Baru dari baris yang diisi pengguna ([AmandemenRekap.jsx](Frontend/frontend/src/components/AmandemenRekap.jsx)).
+- **Lingkup dari surat vendor:** [lingkup.py](tools/amendment/lingkup.py) mengisi `scope_items` dari surat kontraktor/BA; editor [AmandemenLingkup.jsx](Frontend/frontend/src/components/AmandemenLingkup.jsx) menampilkan jumlah butir per bagian dan total, serta tombol "Hapus semua di bagian ini" untuk memangkas.
+- Nilai baru dari BA tahan terhadap noise OCR; mode `--docker` pada [eval_ekstraksi.py](scripts/eval_ekstraksi.py).
+
+### Diubah (`Changed`)
+- Angka rupiah dan daftar lingkup asli tidak lagi tertulis di kode (diganti angka sintetis/placeholder); banner "belum tervalidasi" dan `PERINGATAN_NILAI` dihapus, peringatan kini hanya selisih rekap.
+- Test lama disesuaikan: nilai template, peringatan nilai, dan `test_halaman_scan_ditandai_tanpa_crash` (kondisional pada ketersediaan Tesseract).
+
+### Verifikasi & Status
+- Test backend OK; build frontend bersih; lint 18 masalah (baseline). Eval Kasus A dan B (Docker) dicatat di folder revisi.
+
+---
+
 ## [2026-12-08] — OCR Tesseract Lokal, Unduhan Persisten (T-02), dan Pembersihan Nama Template IKN (swarm-02 tahap 2)
 
 **Referensi Branch:** `feat/ekstraksi-03` (basis `bd998ae`; belum di-push dan belum di-deploy)

@@ -15,10 +15,6 @@ from tools.extract.schema import STATUS_KOSONG, FieldSpec, hasil_kosong
 
 JENIS_ENUM = ("waktu", "nilai", "lingkup")
 
-PERINGATAN_NILAI = ("Amandemen bernilai: rekap harga Lampiran C belum tervalidasi (T-01). "
-                    "Jangan dipakai untuk kontrak sungguhan.")
-
-
 def _s(key, label, tipe, deskripsi, *, llm=False, kata=(), enum=(), sumber=True) -> FieldSpec:
     return FieldSpec(key=key, label=label, tipe=tipe, deskripsi=deskripsi, enum=tuple(enum), llm_boleh=llm,
                      sumber_mungkin=sumber, kata_kunci=tuple(kata))
@@ -910,7 +906,7 @@ def autofill_amandemen(kontrak_record: dict | None, kontrak_file: tuple[str, byt
     context = {s.key: _nilai_konteks(s, fields[s.key]) for s in AMANDEMEN_SPECS
                if s.key not in ("nilai_kontrak_induk",)}
     jenis_nilai = fields["jenis_amandemen"]["value"] or []
-    peringatan = PERINGATAN_NILAI if "nilai" in jenis_nilai else None
+    peringatan = None  # peringatan selisih rekap hanya muncul saat generate (api/amendment.py)
     isu = list(hasil["issues"]) + _isu_dokumen(dokumen)
     return {
         "status": "success",

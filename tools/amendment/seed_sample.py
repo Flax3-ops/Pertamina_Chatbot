@@ -28,7 +28,7 @@ if not ikn_exists:
         "contractor_office": "Jakarta Pusat dan berkantor pusat di Jakarta",
         "contractor_rep_name": PLACEHOLDER_WAKIL_KONTRAKTOR,
         "contractor_rep_title": "Direktur Teknik dan Pengembangan",
-        "nilai_pekerjaan_baru": 28642900000,
+        "nilai_pekerjaan_baru": 12345600000,
         "tanggal_sp3mk": "14 Maret 2024",
         "nomor_sp3mk": "SP3MK-007/PND900000/2024-S0",
         "durasi_bulan_pemeliharaan": 6,

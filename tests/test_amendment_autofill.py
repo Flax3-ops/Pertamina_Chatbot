@@ -226,7 +226,8 @@ class DeteksiTest(unittest.TestCase):
         teks = nd_teks(tabel="1 Nilai Kontrak Rp 100.000 menjadi Rp 200.000")
         h = jalankan(dasar=[("Nota_Dinas_contoh.pdf", pdf_bytes([teks]))])
         self.assertEqual(h["jenis_amandemen"]["nilai"], ["nilai"])
-        self.assertEqual(h["peringatan"], autofill.PERINGATAN_NILAI)
+        self.assertIsNone(h["peringatan"])
+        self.assertFalse(hasattr(autofill, "PERINGATAN_NILAI"))
         self.assertEqual(h["field_status"]["nilai_pekerjaan_baru"]["value"], 200000)
 
     def test_jenis_kosong(self):
@@ -380,7 +381,8 @@ class EndpointTest(unittest.TestCase):
             r = self.client.post("/api/amendment/generate", json=body)
         self.assertEqual(r.status_code, 200, r.text)
         j = r.json()
-        self.assertIn("jangan dipakai untuk kontrak sungguhan", j["peringatan"].lower())
+        self.assertNotIn("kontrak sungguhan", (j["peringatan"] or "").lower())
+        self.assertNotIn("tervalidasi", (j["peringatan"] or "").lower())
         self.assertTrue(any("Lampiran C-I" in a for a in j["annexes"]))
         self.assertIn("C-I, G-I", j["message"])
         self.assertEqual(build.call_args.args[0]["huruf_awal_dasar"], "l")
