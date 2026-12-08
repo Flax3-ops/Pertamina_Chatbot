@@ -12,11 +12,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # LibreOffice  -> RKS preview.pdf (DOCX -> PDF) di Linux
 # libgl1/glib  -> dependensi native docling/opencv
 # curl         -> healthcheck
+# tesseract    -> OCR halaman scan (bahasa ind + eng); image ini yang dipakai scripts/deploy_azure.py
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         libreoffice-writer-nogui fonts-dejavu-core fonts-liberation \
         libgl1 libglib2.0-0 curl \
+        tesseract-ocr tesseract-ocr-eng tesseract-ocr-ind \
  && rm -rf /var/lib/apt/lists/*
+
+# OCR lokal (kontrak-03 2.7): build gagal bila data bahasa hilang
+RUN tesseract --list-langs | grep -q ind && tesseract --list-langs | grep -q eng
+ENV OCR_ENABLED=true OMP_THREAD_LIMIT=1
 
 RUN useradd -m -u 1000 user
 
