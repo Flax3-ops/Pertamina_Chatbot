@@ -9,6 +9,7 @@ Provides RESTful endpoints for the React frontend:
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 from pathlib import Path
@@ -29,6 +30,8 @@ from tools.amendment.extractor import extract_context_from_contract
 from tools.amendment.waktu import hitung_waktu
 from tools.extract import upload
 from tools.extract.pages import parse_tanggal_id
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/amendment", tags=["amendment"])
 
@@ -87,6 +90,22 @@ class AmendmentGenerateRequest(BaseModel):
     rekap_harga: Optional[List[BarisRekap]] = None
     persen_risiko: float = Field(default=8.0, ge=0, le=100)
     pembulatan_rekap: Optional[float] = Field(default=None, ge=0)
+    # Lampiran B-II (rincian lingkup): [{title, sub_items: [str | {title, bullets}]}]
+    scope_items: Optional[List[Any]] = None
+
+    @field_validator("scope_items")
+    @classmethod
+    def _scope_valid(cls, nilai: Optional[List[Any]]) -> Optional[List[Any]]:
+        if nilai is None:
+            return None
+        for butir in nilai:
+            if isinstance(butir, str):
+                continue
+            if not isinstance(butir, dict) or not isinstance(butir.get("title", ""), str):
+                raise ValueError("scope_items harus berupa daftar {title, sub_items}.")
+            if not isinstance(butir.get("sub_items", []), list):
+                raise ValueError("sub_items pada scope_items harus berupa daftar.")
+        return nilai
 
     @field_validator("jenis_amandemen")
     @classmethod
@@ -188,8 +207,9 @@ def generate_amendment(payload: AmendmentGenerateRequest):
         params = payload.model_dump()
         docx_bytes = build_amendment_docx(params)
 
-        amend_id = ""
+        amend_id = None
         filename = ""
+        peringatan_arsip = None
         try:
             archive = AmendmentArchive()
             amend_id, filename = archive.save(
@@ -199,11 +219,14 @@ def generate_amendment(payload: AmendmentGenerateRequest):
                 contract_draft_id=payload.contract_id if payload.contract_id != "template_ikn" else None,
                 metadata=params,
             )
-        except Exception:
-            # Fallback if DB is unavailable: generate random ID and save file to disk
+        except Exception as exc:
+            # DB tidak tersedia: dokumen tetap dibuat dan disimpan ke disk; ID tidak dipalsukan.
+            # Hanya nama kelas galat yang dicatat agar connection string/secret tidak ikut tercetak.
+            logger.warning("Penyimpanan arsip amandemen gagal (%s); dokumen tetap dibuat.", type(exc).__name__)
             from uuid import uuid4
-            amend_id = uuid4().hex
-            filename = build_amendment_filename(payload.project_name, payload.amendment_level, amend_id)
+            amend_id = None
+            filename = build_amendment_filename(payload.project_name, payload.amendment_level, uuid4().hex)
+            peringatan_arsip = "Draf tidak tersimpan di arsip."
 
         # Ensure saved to ./output directory
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -223,7 +246,8 @@ def generate_amendment(payload: AmendmentGenerateRequest):
         return {
             "status": "success",
             "message": message,
-            "peringatan": _peringatan_generate(params, "nilai" in payload.jenis_amandemen),
+            "peringatan": " ".join(p for p in (_peringatan_generate(params, "nilai" in payload.jenis_amandemen),
+                                               peringatan_arsip) if p) or None,
             "filename": filename,
             "download_url": f"/api/amendment/download/{filename}",
             "amendment_id": amend_id,

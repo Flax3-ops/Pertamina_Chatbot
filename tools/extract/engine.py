@@ -43,6 +43,16 @@ def _sama(tipe: str, a, b) -> bool:
     return tipe == "teks" and isinstance(a, str) and isinstance(b, str) and _longgar(a) == _longgar(b)
 
 
+def _prefiks_terpotong(a, b) -> bool:
+    """True bila salah satu teks adalah prefiks terpotong (>= 20 huruf, >= 80% panjang) dari yang lain."""
+    if not (isinstance(a, str) and isinstance(b, str)):
+        return False
+    x, y = _longgar(a), _longgar(b)
+    if len(x) > len(y):
+        x, y = y, x
+    return len(x) >= 20 and len(x) >= 0.8 * len(y) and x != y and y.startswith(x)
+
+
 def _halaman_ocr(dok: dict[str, dict], kandidat: dict):
     """Nomor halaman bila kandidat bersumber halaman hasil OCR (kontrak-03 §2.4); selain itu None."""
     no = kandidat.get("halaman")
@@ -73,8 +83,15 @@ def gabung_kandidat(spec: FieldSpec, kandidat: list[dict], dokumen: list[dict],
 
     urut = sorted(daftar, key=kunci)
     terpilih = urut[0]
-    sama_ = [k for k in urut[1:] if _sama(spec.tipe, terpilih["value"], k["value"])]
-    beda = [k for k in urut[1:] if k not in sama_]
+    sama_ = [k for k in urut[1:] if _sama(spec.tipe, terpilih["value"], k["value"])
+             or (spec.tipe == "teks" and _prefiks_terpotong(terpilih["value"], k["value"]))]
+    if spec.tipe == "teks":
+        # nilai terpotong bukan konflik: pilih yang paling lengkap (panjang terbesar) dari kelompok yang sama
+        terlengkap = max([terpilih] + sama_, key=lambda k: len(_longgar(k["value"])))
+        if terlengkap is not terpilih:
+            sama_ = [terpilih] + [k for k in sama_ if k is not terlengkap]
+            terpilih = terlengkap
+    beda = [k for k in urut if k is not terpilih and k not in sama_]
     status = STATUS_KONFLIK if beda else (STATUS_DIHITUNG if terpilih.get("metode") == "dihitung"
                                           else STATUS_DITEMUKAN)
     hasil = hasil_dari(spec, terpilih, status=status)

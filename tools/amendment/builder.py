@@ -654,14 +654,7 @@ def _render_lampiran_g(doc: Document, params: Dict[str, Any], amendment_level: s
         r_dasar.font.name = "Arial"
         r_dasar.font.size = Pt(9.5)
 
-    default_docs = [
-        "s. [Dokumen pengadaan amandemen belum diisi]"
-    ] if not _is_ikn(params) else [
-        f"s. Surat KONTRAKTOR kepada PERUSAHAAN No.10150.S/DPPU-IKN/PGAS/XI/2025 tanggal 21 November 2025 perihal Revisi Penawaran Harga dan Waktu pada {project_name};",
-        f"t. Notulen Rapat No.NR-794/PND95C000/2025-S5 tanggal 13 Oktober 2025 perihal War Room dan Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",
-        f"u. Notulen Rapat No.NR-950/PND95C000/2025-S5 tanggal 18 November 2025 perihal Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",
-        "v. Berita Acara Klarifikasi dan Negosiasi Amendemen Waktu dan Biaya No.951/PND95C000/2025-S5 tanggal 02 Desember 2025."
-    ]
+    default_docs = ["s. [Dokumen pengadaan amandemen belum diisi]"]
 
     docs = params.get("dokumen_pengadaan") or default_docs
     if _jenis_valid(params) and not params.get("dokumen_pengadaan"):
@@ -1007,14 +1000,7 @@ def build_amendment_docx(params: Dict[str, Any]) -> bytes:
     r.font.size = Pt(10)
 
     # Basis documents (a, b, c, d)
-    default_dasar = [
-        "[Dasar dokumen amandemen belum diisi]"
-    ] if not _is_ikn(params) else [
-        f"Surat KONTRAKTOR kepada PERUSAHAAN No.10150.S/DPPU-IKN/PGAS/XI/2025 tanggal 21 November 2025 perihal Revisi Penawaran Harga dan Waktu pada {project_name};",
-        f"Notulen Rapat No.NR-794/PND95C000/2025-S5 tanggal 13 Oktober 2025 perihal War Room dan Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",
-        f"Notulen Rapat No.NR-950/PND95C000/2025-S5 tanggal 18 November 2025 perihal Pembahasan Pengajuan Amendemen Pekerjaan {project_name};",
-        "Berita Acara Klarifikasi dan Negosiasi Amendemen Waktu dan Biaya No.951/PND95C000/2025-S5 tanggal 02 Desember 2025."
-    ]
+    default_dasar = ["[Dasar dokumen amandemen belum diisi]"]
     dasar_dokumen = params.get("dasar_dokumen") or default_dasar
     letters = ["a", "b", "c", "d", "e", "f"]
     for i, doc_item in enumerate(dasar_dokumen):
