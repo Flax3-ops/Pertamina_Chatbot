@@ -71,7 +71,7 @@ class NoIknLeakTests(unittest.TestCase):
         text = _docx_text(build_amendment_docx(ctx))
         self.assertIn("PT PGAS Solution", text)
         self.assertIn("28.642.900.000", text)
-        self.assertIn("VIII. Pekerjaan Persiapan", text)
+        self.assertIn("[Rincian lingkup pekerjaan belum diisi]", text)
 
 
 if __name__ == "__main__":

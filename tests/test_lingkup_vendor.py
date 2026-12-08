@@ -91,6 +91,51 @@ class EkstrakScopeItemsTest(unittest.TestCase):
         self.assertEqual(S.NAMA_SURAT_VENDOR, hasil["sumber"])
 
 
+def _pdf_tabel_harga() -> bytes:
+    """Surat sintetis: tabel rincian harga. Baris induk tanpa volume = butir; baris detail (volume + harga) dibuang."""
+    import pymupdf
+    doc = pymupdf.open()
+    pg = doc.new_page()
+    pg.insert_text((50, 50), "LAMPIRAN. RINCIAN PEKERJAAN TAMBAH", fontsize=10)
+    baris = [
+        ("No.", "Uraian", "Volume", "Satuan", "Harga", "Jumlah"),
+        ("A", "PEKERJAAN SIPIL CONTOH"),
+        ("1", "Pondasi menara contoh"),
+        ("", "Besi beton contoh", "10,00", "kg", "1.000", "2.000", "3.000", "4.000"),
+        ("", "Semen contoh", "20,00", "zak", "5.000", "6.000", "7.000", "8.000"),
+        ("2", "Drainase keliling contoh"),
+        ("", "Besi beton contoh", "30,00", "kg", "1.000", "2.000", "3.000", "4.000"),
+        ("3", "Pondasi menara contoh"),
+        ("", "Pasir contoh", "40,00", "m3", "9.000", "1.000", "2.000", "3.000"),
+        ("B", "PEKERJAAN ELEKTRIKAL CONTOH"),
+        ("1", "Kabel daya contoh"),
+        ("", "Kabel NYY contoh", "50,00", "m", "4.000", "5.000", "6.000", "7.000"),
+    ]
+    y = 80
+    for row in baris:
+        x = 40
+        for i, sel in enumerate(row):
+            if sel:
+                pg.insert_text((x, y), sel, fontsize=8)
+            x += 30 if i == 0 else 110 if i == 1 else 45
+        y += 14
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+class PenyaringanLevelTabelHargaTest(unittest.TestCase):
+    def test_baris_detail_dan_duplikat_dibuang(self):
+        hasil = lingkup.ekstrak_scope_items([_dokumen(raw=_pdf_tabel_harga())])
+        self.assertIsNotNone(hasil)
+        subs = [_rapat(re.sub(r"^[a-z]+\.\s+", "", s["title"])) for it in hasil["nilai"] for s in it["sub_items"]]
+        self.assertEqual(["pondasi menara contoh", "drainase keliling contoh", "kabel daya contoh"], subs)
+        self.assertEqual(2, len(hasil["nilai"]))
+        teks = str(hasil["nilai"]).casefold()
+        for detail in ("besi beton", "semen", "pasir", "kabel nyy", "1.000"):
+            self.assertNotIn(detail, teks)
+
+
 class AutofillScopeItemsTest(unittest.TestCase):
     def test_field_scope_items_terisi_untuk_jenis_lingkup(self):
         h = _autofill([(S.NAMA_SURAT_VENDOR, S.pdf_surat_vendor())])

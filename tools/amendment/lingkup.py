@@ -90,6 +90,7 @@ _P_KODE_BAGIAN = re.compile(r"^(?:[A-Z]{1,4}|[IVX]{1,6})\.?$")
 _P_KODE_ITEM = re.compile(r"^(?:\d+(?:\.[a-z])?|[A-Z]{1,4}\s?[a-z]?(?:\.\d+)?)\.?$")
 _P_KEPALA_TABEL = re.compile(r"\b(?:uraian|volume|satuan|harga|jumlah|total|sub\s?total|no)\b", re.I)
 _BAGIAN_BAWAAN = "Pekerjaan Tambah"
+_MIN_ANGKA_DETAIL = 4  # volume + >=3 kolom harga = baris detail, bukan butir lingkup
 
 
 def _huruf_urut(n: int) -> str:
@@ -102,9 +103,14 @@ def _huruf_urut(n: int) -> str:
     return s
 
 
+def _kepala_tabel(sel: list[str]) -> bool:
+    """Baris kepala kolom: >= 2 sel berisi kata kolom (uraian/volume/satuan/harga/jumlah/no)."""
+    return sum(1 for c in sel if _P_KEPALA_TABEL.search(c) and len(c) < 25) >= 2 and not any(len(c) > 40 for c in sel)
+
+
 def _baris_boq(sel: list[str]):
     """(jenis, teks) untuk baris tabel rincian: 'bagian' | 'item' | 'lanjut' | None (diabaikan). Harga dibuang."""
-    if any(_P_KEPALA_TABEL.search(c) and len(c) < 25 for c in sel) and not any(len(c) > 40 for c in sel):
+    if _kepala_tabel(sel):
         return None
     pertama = sel[0]
     teks_sel = [c for c in sel if not _P_ANGKA.match(c)]
@@ -131,6 +137,7 @@ def _dari_dokumen_boq(d: dict, tabel: dict):
     items: list[dict] = []
     halaman: list[int] = []
     mulai = False
+    sudah: set[str] = set()
     for h in d.get("halaman") or []:
         no = h.get("no")
         if h.get("scan") or not (h.get("teks") or "").strip():
@@ -143,7 +150,9 @@ def _dari_dokumen_boq(d: dict, tabel: dict):
         # halaman tabel harga: minimal 3 baris yang memuat angka di luar kolom nomor
         if sum(1 for sel in baris if any(re.search(r"\d", c) and _P_ANGKA.match(c) for c in sel[1:])) < 3:
             continue
-        for sel in baris:
+        # judul/keterangan sebelum baris kepala tabel bukan butir
+        awal = next((i + 1 for i, sel in enumerate(baris) if _kepala_tabel(sel)), 0)
+        for sel in baris[awal:]:
             hasil = _baris_boq(sel)
             if hasil is None:
                 continue
@@ -155,6 +164,12 @@ def _dari_dokumen_boq(d: dict, tabel: dict):
                     terakhir["title"] = f"{terakhir['title']} {teks}"
                 continue
             else:
+                angka = sum(1 for c in sel[1:] if re.search(r"\d", c) and _P_ANGKA.match(c))
+                kunci = re.sub(r"\W+", " ", teks).casefold().strip()
+                if angka >= _MIN_ANGKA_DETAIL or kunci in sudah:
+                    terakhir = None  # baris detail (volume + harga lengkap) atau duplikat: bukan level butir
+                    continue
+                sudah.add(kunci)
                 if not items:
                     items.append({"title": f"I. {_BAGIAN_BAWAAN}", "sub_items": []})
                 terakhir = {"title": teks, "bullets": []}
