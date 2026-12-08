@@ -47,7 +47,8 @@ class KunciAmandemenIknIiTest(unittest.TestCase):
         jenis = hasil["jenis_amandemen"]["nilai"]
         self.assertIn("waktu", jenis)
         self.assertIn("nilai", jenis)
-        self.assertTrue(hasil["peringatan"])
+        # keputusan pemilik: tanpa banner "belum tervalidasi / jangan dipakai"; peringatan hanya selisih rekap
+        self.assertNotIn("kontrak sungguhan", (hasil["peringatan"] or "").lower())
 
     def test_mpl_awal_dari_kolom_amendemen_sebelumnya(self):
         fs = self._autofill()["field_status"]
@@ -90,8 +91,14 @@ class KunciAmandemenIknIiTest(unittest.TestCase):
     def test_halaman_scan_ditandai_tanpa_crash(self):
         hasil = self._autofill()
         induk = next(d for d in hasil["dokumen"] if d["peran"] == "kontrak_induk")
-        self.assertFalse(induk["terbaca"])
-        self.assertTrue(any("scan" in isu and "perlu dibaca manual" in isu for isu in hasil["issues"]))
+        if shutil.which("tesseract"):
+            # dengan OCR aktif halaman scan dibaca: tidak crash, ditandai sebagai hasil OCR (perlu dicek)
+            self.assertTrue(induk["terbaca"])
+            self.assertTrue(induk["halaman_ocr"])
+        else:
+            # tanpa OCR halaman scan hanya ditandai agar dibaca manual
+            self.assertFalse(induk["terbaca"])
+            self.assertTrue(any("scan" in isu and "perlu dibaca manual" in isu for isu in hasil["issues"]))
 
 
 # ---------------------------------------------------------------------------

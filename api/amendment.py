@@ -23,7 +23,7 @@ from api import jobs
 from tools.tender.contract_archive import ContractArchive
 from tools.amendment.archive import AmendmentArchive, build_amendment_filename
 from tools.amendment import rekap
-from tools.amendment.autofill import JENIS_ENUM, PERINGATAN_NILAI, autofill_amandemen
+from tools.amendment.autofill import JENIS_ENUM, autofill_amandemen
 from tools.amendment.builder import build_amendment_docx, lampiran_untuk
 from tools.amendment.extractor import extract_context_from_contract
 from tools.amendment.waktu import hitung_waktu
@@ -115,11 +115,10 @@ KETERANGAN_LAMPIRAN = {
 
 
 def _peringatan_generate(params: Dict[str, Any], bernilai: bool) -> Optional[str]:
-    """Peringatan respons generate: selisih total rekap vs Nilai Pekerjaan Baru (bukan blokir) ditambahkan di
-    belakang `PERINGATAN_NILAI` (dipertahankan karena test lama masih menuntutnya; lihat laporan paket R)."""
+    """Peringatan respons generate: hanya selisih total rekap vs Nilai Pekerjaan Baru (bukan blokir)."""
     hasil = rekap.hitung_rekap(params.get("rekap_harga") or [], params.get("persen_risiko", 8.0),
                                params.get("pembulatan_rekap"), params.get("nilai_pekerjaan_baru"))
-    pesan = [PERINGATAN_NILAI] if bernilai else []
+    pesan = []
     if hasil:
         pesan += hasil["peringatan"]
     return " ".join(pesan) or None

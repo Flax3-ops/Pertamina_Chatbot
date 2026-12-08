@@ -55,7 +55,7 @@ class AmendmentBuilderTestCase(unittest.TestCase):
         # Verifikasi Lampiran C-I
         self.assertIn("Lampiran C-I AMENDEMEN II", full_text)
         self.assertIn("HARGA KONTRAK DAN KETENTUAN PEMBAYARAN", full_text)
-        self.assertIn("28.642.900.000", full_text)
+        self.assertIn("12.345.600.000", full_text)
         self.assertIn("KETENTUAN PEMBAYARAN:", full_text)
 
         # Verifikasi Lampiran D-II
